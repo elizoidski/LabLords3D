@@ -1,5 +1,5 @@
 //! Post-processing for the 3D city: the scene renders into an off-screen target, then gets a colour grade and a
-//! bloom pass (neon, windows, muzzle flashes and fire glow). F3 switches it off for slow PCs.
+//! bloom pass (neon, windows, muzzle flashes and fire glow). Not on Low graphics (low.rs).
 use macroquad::prelude::*;
 use miniquad::{BlendFactor, BlendState, BlendValue, Equation, PipelineParams};
 
@@ -86,9 +86,9 @@ void main() {
 
 pub struct Post {
     pub on: bool,
-    /// seconds in a row the game ran slower than 30 fps with the glow on
+    /// seconds in a row the game ran slower than 30 fps
     pub slow: f32,
-    /// the glow was switched off for speed once already
+    /// the hint about lighter graphics was given already
     pub auto_off: bool,
     size: (u32, u32),
     scene: Option<RenderTarget>,
@@ -113,7 +113,7 @@ fn mat(frag: &str, uniforms: Vec<UniformDesc>, additive: bool) -> Material {
 impl Post {
     pub fn new() -> Post {
         Post {
-            on: std::env::var("LL_NOPOST").is_err(),
+            on: !crate::low::low() && std::env::var("LL_NOPOST").is_err(),
             slow: 0.0,
             auto_off: false,
             size: (0, 0),

@@ -308,6 +308,21 @@ fn sheet(m: &mut M, wr: Rect, step: f32, f: impl Fn(f32, f32) -> (f32, Color)) {
         a = b;
     }
 }
+/// Fresh snow on one tile of the scenery (low.rs).
+pub fn snow_cover(m: &mut M, r: Rect, snow: f32) {
+    if snow <= 0.03 || biome() == 2 {
+        return;
+    }
+    let (k, step, n) = (0.95 - 0.5 * m.lamp(), 100.0, areas::noise);
+    // (just inside the tile, so that no row is laid twice)
+    sheet(m, Rect::new(r.x + 1.0, r.y + 1.0, r.w - 2.0, r.h - 62.0), step, |x, y| {
+        let c = n(x / 260.0, y / 230.0, 64) * 0.7 + n(x / 220.0, y / 220.0, 65) * 0.3;
+        let road = smooth(16.0, 40.0, areas::road_dist(x, y)) * 0.7 + 0.3;
+        let g = ground(x, y);
+        let a = if areas::hill(x, y) < 0.0 { 0.0 } else { 0.68 * road * smooth(0.88 - snow * 1.1, 1.24 - snow * 1.1, c) };
+        (g + 0.45 + ((g - 6.0) * 0.12).clamp(0.0, 16.0), Color::new(k, k * 1.02, (k * 1.06).min(1.0), a))
+    });
+}
 /// Repeat a spread-out point so that it always falls in the stretch that starts at `lo`. Points stay put in the
 /// world while the camera moves over them.
 fn wrap(a: f32, lo: f32, len: f32) -> f32 {
@@ -346,8 +361,8 @@ pub fn sky_marks(m: &mut M, wx: &Weather, wr: Rect, t: f32) {
         let damp = if wx.wet > 0.02 && !areas::is_city((x / ROAD).floor() as i32, (y / ROAD).floor() as i32) { 0.13 * wx.wet * (0.6 + 0.8 * n(x / 130.0, y / 110.0, 63)) } else { 0.0 };
         (lie(x, y), Color::new(0.02, 0.04, 0.10, a + damp - a * damp))
     });
-    // fresh snow, in patches at first
-    if wx.snow > 0.03 && biome() != 2 {
+    // fresh snow, in patches at first (when the scenery is in tiles, `snow_cover` already laid it)
+    if !crate::low::tiled() && wx.snow > 0.03 && biome() != 2 {
         let k = 0.95 - 0.5 * night;
         // no finer than the sheet can show
         let fine = (step * 2.2).max(70.0);
@@ -505,7 +520,9 @@ pub fn draw_weather(v: &View, t: f32, wx: &Weather, dark: f32) {
     let px = (v.sh / 720.0).max(0.6);
     let len = tile(wr.w.max(wr.h));
     let part = (wr.w * wr.h / (len * len)).max(0.05);
-    let count = |n: f32, k: f32| (n * k / part).min(2600.0) as i32;
+    // (a third as much of it on Low graphics)
+    let (thin, most) = if crate::low::low() { (0.34, 420.0) } else { (1.0, 2600.0) };
+    let count = |n: f32, k: f32| (n * k * thin / part).min(most) as i32;
     // the slice of air the drops fall through
     let tall = v.dist() * 0.32;
     let on = |p: (f32, f32), r: f32| p.0 > -r && p.1 > -r && p.0 < v.sw + r && p.1 < v.sh + r;

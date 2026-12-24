@@ -145,12 +145,12 @@ on an RTX 5070.
 2. Pedestrians that run from gunfire, and drivers that turn round.
 3. (Done in 3D v2: rubble and scorch marks, see src/game.rs SCARS and world3d.rs.)
 4. More block types, such as a harbour front, a stadium or a train station by the tracks.
-5. A fuller quality setting for slower PCs (3D v2 has F3 for the glow, src/post.rs), and cached geometry for blocks that do not move.
+5. (Done, see "Graphics levels".) A quality setting for slower PCs, and cached geometry for blocks that do not move.
 6. Gameplay additions, agreed with the owner first.
 
 ## 3D v2 (this copy)
 - src/post.rs: the scene renders into a 4x MSAA target, then a bright pass and blur at quarter size, a colour grade
-  (night uniform) and additive bloom. F3 toggles; auto-off once below 30 fps for ~6 s. LL_NOPOST=1 starts with it
+  (night uniform) and additive bloom. On for Medium and High (low.rs). LL_NOPOST=1 starts with it
   off, LL_BLOOMONLY=1 draws only the bloom (debug). The bright pass flips Y once; the blur passes must not.
 - Perf note: under the container's software GL the glow costs far more than on a real GPU; LL_PERF numbers with
   the glow on include a GPU flush, so compare with LL_NOPOST=1 only as a rough guide.
@@ -173,3 +173,19 @@ on an RTX 5070.
   you change a character's words, change them in `lines.txt` too, delete that clip and run `record.ps1` then `record.ps1 -Index`
   (in `LABlords3D\voice-work\voxcpm2`), which writes `src/voice_clips.rs`. `LL_VOICES=1` checks that every line has a clip.
   Haggling is recorded without the product, amount and price, which change every time. Alliance messages in the corner are not voiced.
+
+## Graphics levels (Low, Medium, High)
+
+- `src/low.rs`. New players start on Low. F3, the main menu and the pause menu change it. The choice is kept beside the
+  game in `LabLords3D.graphics` (in the browser: localStorage key `LabLords3D.graphics`, 0 to 2), not in the saved game.
+- High draws everything live, as before. Low and Medium keep the land and the city in tiles of 2 x 2 blocks on the
+  graphics card (`Low::update`, `make`, `scenery`), each corner in a day and a night colour that the shader blends. A tile
+  is made anew when its fingerprint changes: a building or turf near it, ruins, the hour, snow, the tilt. Something new
+  that stands still in the world must be added to `scenery`, and to `low_plan` in `world3d.rs` if it can change.
+- Moving things (crew, cars, gang buildings, effects) are still drawn live on every level. Crew behind a tower shine
+  through it on Low and Medium; on High the tower is lowered.
+- Medium also has the glow (`post.rs`), smooth edges, all the rain and snow, and small bricks from further away. Smooth
+  edges on the menus only change after a restart.
+- Far things are drawn with fewer bricks, never hidden: the owner wants the whole world in sight.
+- Tests: `LL_GFX=0`, `1` or `2` picks the level (without it a test runs on the saved level, or Low), `LL_TILES=1` times
+  every tile. `LL_PERF` on a fast desktop, whole city in view: High 14 ms, Medium 1.6 ms, Low 1.6 ms.

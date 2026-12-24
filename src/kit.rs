@@ -51,7 +51,7 @@ pub fn mix(a: Color, b: Color, k: f32) -> Color {
 
 /// Colour of a flat piece facing `n`, by the light of the sky only.
 fn sky_lit(m: &M, col: Color, n: Vec3, fog: f32, glow: bool) -> [u8; 4] {
-    let k = m.night;
+    let k = m.lamp();
     let sh = 0.60 + 0.52 * n.dot(vec3(-0.478, 0.765, 0.431)).max(0.0);
     let v = |v: f32, day: f32, dark: f32| if glow { v * 1.1 } else { v * (day + (dark - day) * k) * sh * 1.13 };
     let (r, g, b) = (v(col.r, 1.02, 0.46), v(col.g, 1.04, 0.52), v(col.b, 1.08, 0.76));
@@ -80,7 +80,7 @@ pub fn patch(m: &mut M, p: [(f32, f32); 4], h: f32, col: Color, glow: bool) {
 /// An upright strip of wall between two spots, from height z0 to z1, seen from the side `n` points to.
 pub fn curtain(m: &mut M, eye: Vec3, a: (f32, f32), b: (f32, f32), z0: f32, z1: f32, n: (f32, f32), col: Color) {
     let nn = vec3(n.0, 0.0, n.1);
-    if nn.dot(eye - vec3(a.0, z0, a.1)) <= 0.0 {
+    if !toward(eye, nn, vec3(a.0, z0, a.1)) {
         return;
     }
     let fog = m.fog_at(a.0, a.1);
@@ -107,7 +107,7 @@ impl Wall {
     pub fn facing(m: &M, v: &Cx, t: &T, w: f32, out: f32) -> Option<Wall> {
         let o = t.transform_point3(vec3(0.0, 0.0, out));
         let n = t.transform_vector3(Vec3::Z).normalize_or_zero();
-        if n.dot(v.eye - o) <= 0.0 {
+        if !toward(v.eye, n, o) {
             return None;
         }
         Some(Wall { o, r: t.transform_vector3(Vec3::X), u: t.transform_vector3(Vec3::Y), n, fog: m.fog_at(o.x, o.z), w })

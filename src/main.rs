@@ -22,6 +22,7 @@ mod landmarks;
 mod hud;
 mod more;
 mod land;
+mod low;
 mod life;
 mod nav;
 mod portraits;
@@ -681,24 +682,22 @@ impl App {
         if is_key_down(KeyCode::PageUp) { render::set_tilt(render::tilt() + dt * 0.6); }
         if is_key_down(KeyCode::PageDown) { render::set_tilt(render::tilt() - dt * 0.6); }
         if is_key_pressed(KeyCode::End) { render::set_tilt(render::PITCH); }
-        // on a slow PC, switch the glow off by itself once so the game stays smooth
-        if self.post.on && !self.post.auto_off && std::env::var("LL_TEST").is_err() {
+        // on a slow PC, say once that there is a lighter setting
+        if !low::low() && !self.post.auto_off && std::env::var("LL_TEST").is_err() {
             self.post.slow = if get_frame_time() > 1.0 / 30.0 { self.post.slow + get_frame_time().min(0.25) } else { (self.post.slow - get_frame_time()).max(0.0) };
             if self.post.slow > 6.0 {
-                self.post.on = false;
                 self.post.auto_off = true;
                 let g = self.g.as_mut().unwrap();
-                g.toast("Glow turned off to keep the game smooth. Press F3 to turn it back on.", false);
+                g.toast("Running slow? Press F3 to change to Low graphics.", false);
             }
         }
         if is_key_pressed(KeyCode::F5) {
             self.save_game();
         }
         if is_key_pressed(KeyCode::F3) {
-            self.post.on = !self.post.on;
-            self.post.auto_off = true;
+            self.set_graphics(low::LEVELS[(low::gfx() as usize + 1) % 3].0);
             let g = self.g.as_mut().unwrap();
-            g.toast(if self.post.on { "Glow and colour grade on (F3)" } else { "Glow and colour grade off (F3), faster on slow PCs" }, false);
+            g.toast(match low::gfx() { low::Gfx::Low => "Low graphics (F3 to change), made for slow computers", low::Gfx::Medium => "Medium graphics (F3 to change)", low::Gfx::High => "High graphics (F3 to change), for fast computers" }, false);
         }
         if is_key_pressed(KeyCode::F2) {
             self.photo = !self.photo;
@@ -894,6 +893,12 @@ impl App {
         self.clamp_cam();
     }
 
+    /// Change the graphics level and remember it for next time.
+    pub fn set_graphics(&mut self, k: low::Gfx) {
+        low::choose(k);
+        self.post.on = !low::low();
+        self.post.slow = 0.0;
+    }
     fn zoom_by(&mut self, k: f32) {
         self.z *= k;
         self.clamp_cam();
@@ -1639,13 +1644,15 @@ impl App {
 }
 
 fn conf() -> Conf {
+    low::start();
     Conf {
         window_title: "Lab Lords".to_string(),
         window_width: std::env::var("LL_W").ok().and_then(|v| v.parse().ok()).unwrap_or(1440),
         window_height: std::env::var("LL_H").ok().and_then(|v| v.parse().ok()).unwrap_or(860),
         window_resizable: true,
         high_dpi: false,
-        sample_count: 4,
+        // (Low graphics go without smooth edges)
+        sample_count: if low::low() { 1 } else { 4 },
         // (WebGL 1 has no smooth edges for the off-screen picture in post.rs)
         platform: miniquad::conf::Platform { webgl_version: miniquad::conf::WebGLVersion::WebGL2, ..Default::default() },
         ..Default::default()

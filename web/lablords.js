@@ -2,6 +2,7 @@
 "use strict";
 (function () {
     const SLOT = "LabLords3D.save";
+    const LEVEL = "LabLords3D.graphics"; // 0 low, 1 medium, 2 high
     let slot = null; // the saved game's bytes, read once
     let voice = null, waiting = false;
     let inside = true, playing = false;
@@ -15,6 +16,17 @@
             return null;
         }
     }
+    function level() {
+        try {
+            const n = parseInt(localStorage.getItem(LEVEL), 10);
+            return n >= 0 && n <= 2 ? n : -1;
+        } catch (e) {
+            return -1;
+        }
+    }
+    // smooth edges cost a weak computer a lot, so Low (what everyone starts on) goes without
+    const context = canvas.getContext;
+    canvas.getContext = (kind, o) => context.call(canvas, kind, Object.assign({ antialias: level() > 0, alpha: false }, o));
     function hush() {
         if (voice) { voice.onplaying = voice.onerror = null; voice.pause(); }
         voice = null;
@@ -56,6 +68,8 @@
                 ll_voice_waiting: () => waiting,
                 ll_pointer_in: () => inside && document.hasFocus(),
                 ll_full_screen: () => document.fullscreenElement !== null,
+                ll_graphics: level,
+                ll_keep_graphics: (n) => { try { localStorage.setItem(LEVEL, String(n)); } catch (e) { /* asked again next time */ } },
                 ll_playing: (on) => { playing = !!on; },
             });
         },

@@ -44,6 +44,22 @@ pub enum Mat {
     Glow,
 }
 
+/// Set while a tile is made for the Low graphics: the camera's tilt.
+static TILE_TILT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+pub fn bake_for(tilt: Option<f32>) {
+    TILE_TILT.store(tilt.map_or(u32::MAX, f32::to_bits), std::sync::atomic::Ordering::Relaxed);
+}
+/// Can the camera see a surface at `o` that faces `n`? For a tile: can it from any place it may be used from?
+pub fn toward(eye: Vec3, n: Vec3, o: Vec3) -> bool {
+    let b = TILE_TILT.load(std::sync::atomic::Ordering::Relaxed);
+    if b == u32::MAX {
+        return n.dot(eye - o) > 0.0;
+    }
+    // the camera only slides about, so it is always south of what it sees (half a view of 0.31 either way, and some room)
+    let (far, near) = (1.0 / (f32::from_bits(b) - 0.38).max(0.1).tan(), 1.0 / (f32::from_bits(b) + 0.38).tan());
+    n.x.abs() * 1.8 + n.y + (n.z * far).max(n.z * near) > 0.001
+}
+
 /// Mesh builder. Solid parts go to `v`, see-through ones to `a` (drawn afterwards, in order).
 pub struct M {
     pub v: Vec<Vertex>,
@@ -54,6 +70,8 @@ pub struct M {
     lights: Vec<Vec<(Vec2, f32, [f32; 3])>>,
     /// 0 by day, 1 at deep night
     pub night: f32,
+    /// how strongly the lamps shine: like `night`, but the tiles of low.rs are worked out for day and night both
+    lamp: f32,
     /// draw everything see-through with this opacity
     pub alpha: f32,
     /// white (or red) flash mixed into every part
@@ -68,7 +86,7 @@ pub struct M {
 impl M {
     /// For models shown inside the interface: even light, no fog.
     pub fn studio(eye: Vec3) -> M {
-        M { v: vec![], a: vec![], eye, env: [1.12; 3], fog: None, lights: vec![], night: 0.5, alpha: 1.0, tint: (0.0, WHITE), scenery: false, drape: false }
+        M { v: vec![], a: vec![], eye, env: [1.12; 3], fog: None, lights: vec![], night: 0.5, lamp: 0.5, alpha: 1.0, tint: (0.0, WHITE), scenery: false, drape: false }
     }
     pub fn world(eye: Vec3, dark: f32, fog: Vec<f32>) -> M {
         let n = (dark / 0.6).clamp(0.0, 1.0);
@@ -81,14 +99,34 @@ impl M {
             fog: Some(fog),
             lights: vec![vec![]; LG * LG],
             night: n,
+            lamp: n,
             alpha: 1.0,
             tint: (0.0, WHITE),
             scenery: false,
             drape: false,
         }
     }
+    /// One tile of scenery for the Low graphics (low.rs), by day or by night. `night` is what lamps and windows go by.
+    /// `v` and `a` are lists to use again.
+    pub fn tile(eye: Vec3, night: f32, dark: bool, v: Vec<Vertex>, a: Vec<Vertex>) -> M {
+        let mut m = M::live(eye, if dark { 0.6 } else { 0.0 }, v, a);
+        m.night = night;
+        m.env = if dark { [0.64, 0.70, 0.92] } else { [1.02, 1.04, 1.08] };
+        m
+    }
+    /// What moves on Low graphics. There is no fog to look up, and after dark it is a little lighter, since fewer lamps
+    /// are counted.
+    pub fn live(eye: Vec3, dark: f32, v: Vec<Vertex>, a: Vec<Vertex>) -> M {
+        let n = (dark / 0.6).clamp(0.0, 1.0);
+        let mix = |a: f32, b: f32| a + (b - a) * n;
+        M { v, a, eye, env: [mix(1.02, 0.80), mix(1.04, 0.84), mix(1.08, 1.0)], fog: Some(vec![]), lights: vec![vec![]; LG * LG], night: n, lamp: n, alpha: 1.0, tint: (0.0, WHITE), scenery: false, drape: false }
+    }
+    /// How strongly the lamps shine, 0 by day.
+    pub fn lamp(&self) -> f32 {
+        self.lamp
+    }
     pub fn light(&mut self, x: f32, y: f32, r: f32, col: Color, k: f32) {
-        let k = k * (0.25 + 0.75 * self.night);
+        let k = k * (0.25 + 0.75 * self.lamp);
         let lo = |v: f32| ((v / LC).floor().max(0.0) as usize).min(LG - 1);
         for gy in lo(y - r)..=lo(y + r) {
             for gx in lo(x - r)..=lo(x + r) {
@@ -98,7 +136,7 @@ impl M {
     }
     /// How hidden a spot is: 0 in sight, about 1 never explored.
     pub fn fog_at(&self, x: f32, y: f32) -> f32 {
-        let Some(f) = &self.fog else { return 0.0 };
+        let Some(f) = self.fog.as_ref().filter(|f| !f.is_empty()) else { return 0.0 };
         let (fx, fy) = ((x / CELL - 0.5).clamp(0.0, GN as f32 - 1.001), (y / CELL - 0.5).clamp(0.0, GN as f32 - 1.001));
         let (ix, iy) = (fx as usize, fy as usize);
         let (u, v) = (fx - ix as f32, fy - iy as f32);
@@ -161,7 +199,7 @@ impl M {
     }
     fn face(&mut self, p: [Vec3; 4], n: Vec3, col: Color, l: &[f32; 3], fog: f32, mat: Mat) {
         let mid = (p[0] + p[2]) * 0.5;
-        if n.dot(self.eye - mid) <= 0.0 {
+        if !toward(self.eye, n, mid) {
             return;
         }
         let c = self.color(col, l, Self::shade(n), fog, mat == Mat::Glow);

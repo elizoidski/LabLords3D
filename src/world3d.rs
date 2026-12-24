@@ -4,6 +4,8 @@ use crate::blocky::*;
 use crate::builds::{building, cruiser, front, height, jet, ship, swat_van, Look};
 use crate::areas::lift;
 use crate::city::{train_car, City};
+use crate::low::Gfx;
+use macroquad::models::Vertex;
 use std::collections::HashMap;
 
 /// What the renderer remembers between frames.
@@ -16,10 +18,15 @@ pub struct Scene {
     /// a driver leaned on the horn here this frame
     pub horn: Option<(f32, f32)>,
     last: f64,
+    /// the Low graphics: the still tiles, the lists used again every frame, frames drawn, where a new building waits
+    pub low: Option<crate::low::Low>,
+    lists: (Vec<Vertex>, Vec<Vertex>),
+    count: u32,
+    rest: (Option<(BT, (f32, f32))>, f64),
 }
 impl Scene {
     pub fn new(studs: Texture2D) -> Scene {
-        Scene { studs, sink: HashMap::new(), fog: vec![], cars: crate::life::fleet(), poses: Default::default(), horn: None, last: 0.0 }
+        Scene { studs, sink: HashMap::new(), fog: vec![], cars: crate::life::fleet(), poses: Default::default(), horn: None, last: 0.0, low: None, lists: Default::default(), count: 0, rest: (None, 0.0) }
     }
 }
 
@@ -29,7 +36,76 @@ impl Scene {
         self.fog.clear();
         self.sink.clear();
         self.poses.clear();
+        if let Some(l) = &mut self.low {
+            l.clear();
+        }
     }
+}
+
+/// The lamps and neon of one block.
+pub fn block_lamps(m: &mut M, bx: i32, by: i32, lod: u8, t: f32) {
+    let (x, y) = (bx as f32 * ROAD, by as f32 * ROAD);
+    if !crate::areas::is_city(bx, by) {
+        crate::land::lights(m, bx, by, t);
+        return;
+    }
+    let warm = c(0xffd08a);
+    m.light(x + 14.0, y + 14.0, 135.0, warm, 0.85);
+    m.light(x + 359.0, y + 191.0, 110.0, warm, 0.7);
+    crate::more::block_lights(m, bx, by);
+    if hsh(bx, by, 77) < 0.5 && lod > 0 {
+        // neon spilling onto the pavement
+        let col = [c(0xff4df0), c(0x4dfff0), c(0xff7a3a), c(0x7a6aff)][(hsh(bx, by, 78) * 3.99) as usize];
+        m.light(x + 80.0 + hsh(bx, by, 79) * 240.0, y + 380.0, 110.0, col, 0.55);
+    }
+}
+/// The light a finished building gives off.
+fn glow_of(e: &Ent, bt: BT) -> Option<(f32, f32, f32, Color, f32)> {
+    let d = bt.d();
+    Some(match bt {
+        BT::Lab(_) => (e.x, e.y + d.s * 0.4, d.s * 1.7, d.smoke.unwrap_or(WHITE), 0.75),
+        BT::Front(_) => (e.x, e.y + 52.0, 140.0, if e.shut > 0.0 { c(0x4060ff) } else { c(0xffb060) }, 0.9),
+        BT::Hq => (e.x, e.y + 50.0, 230.0, lighten(FAC[e.f].c, 0.2), 0.8),
+        BT::Airstrip | BT::Port => (e.x, e.y, 200.0, c(0xfff0c0), 0.8),
+        BT::Wall | BT::Spikes => return None,
+        _ if d.atk.is_some() => (e.x, e.y, 90.0, c(0xfff0c0), 0.7),
+        _ => (e.x, e.y + d.s * 0.4, d.s * 1.4, c(0xffd890), 0.7),
+    })
+}
+/// What clears the ground, lights it or must not be hidden, for the still tiles of the Low graphics.
+fn low_plan(g: &Game, ghost: Option<(BT, (f32, f32))>) -> crate::low::Plan {
+    use crate::low::print;
+    let mut p = crate::low::Plan::default();
+    for e in g.ents.iter() {
+        let Some(bt) = e.bt() else { continue };
+        let s = bt.d().s + if bt == BT::Hq { 24.0 } else { 8.0 };
+        p.solid.push(Rect::new(e.x - s / 2.0, e.y - s / 2.0, s, s + 6.0));
+        if e.shut > 0.0 {
+            p.solid.push(Rect::new(e.x - 60.0, e.y + 30.0, 120.0, 50.0));
+        }
+        if e.done {
+            p.lamps.extend(glow_of(e, bt));
+        }
+        p.marks.push((e.x, e.y, print(&[1, e.x.to_bits() as u64, e.y.to_bits() as u64, bt.d() as *const _ as usize as u64, e.f as u64, e.done as u64, (e.shut > 0.0) as u64])));
+    }
+    for (i, l) in g.lots.iter().enumerate() {
+        p.solid.push(Rect::new(l.1 - 54.0, l.2 - 54.0, 108.0, 116.0));
+        p.lamps.push((l.1, l.2 + 50.0, 100.0, c(0xffd890), 0.8));
+        p.marks.push((l.1, l.2, print(&[2, i as u64, l.1.to_bits() as u64, l.2.to_bits() as u64])));
+    }
+    for tf in &g.turf {
+        p.solid.push(Rect::new(tf.x - 46.0, tf.y - 46.0, 92.0, 92.0));
+        p.hot.push((tf.x, tf.y));
+        p.lamps.push((tf.x, tf.y, 130.0, if tf.o >= 0 { lighten(FAC[tf.o as usize].c, 0.2) } else { c(0xcfd6c8) }, 0.7));
+        p.marks.push((tf.x, tf.y, print(&[3, tf.x.to_bits() as u64, tf.y.to_bits() as u64, tf.o as u64])));
+    }
+    if let Some((k, (x, y))) = ghost {
+        let s = k.d().s + 6.0;
+        p.solid.push(Rect::new(x - s / 2.0, y - s / 2.0, s, s));
+        p.hot.push((x, y));
+        p.marks.push((x, y, print(&[4, x.to_bits() as u64, y.to_bits() as u64, s.to_bits() as u64])));
+    }
+    p
 }
 
 /// Feet height: the top of the sidewalks.
@@ -112,14 +188,22 @@ impl App {
         g.view = v.world_rect();
         let wr = g.view;
         let z = v.z;
-        let lod: u8 = if z < 0.72 { 0 } else if z < 1.5 { 1 } else { 2 };
+        // on Low and Medium the scenery is kept in tiles (low.rs) and only what moves is worked out here
+        let low = crate::low::tiled();
+        let lod: u8 = match crate::low::gfx() {
+            Gfx::Low | Gfx::Medium => crate::low::near(z).min(1),
+            Gfx::High => if z < 0.72 { 0 } else if z < 1.5 { 1 } else { 2 },
+        };
 
         // fog of war: the minimap texture, and a smoothed copy for the world
         if self.scene.fog.len() != GN * GN {
             self.scene.fog = (0..GN * GN).map(|i| if g.vis[i] > 0 { 0.0 } else if g.explored[i] > 0 { 0.46 } else { 1.0 }).collect();
         }
         let ease = 1.0 - (-6.0 * dt).exp();
-        for i in 0..GN * GN {
+        // (everything is in sight, so on Low this is only looked at now and then)
+        self.scene.count = self.scene.count.wrapping_add(1);
+        let fog_due = !low || self.scene.count % 30 == 1;
+        for i in 0..if fog_due { GN * GN } else { 0 } {
             let (a, w) = if g.vis[i] > 0 { (0.0, 0.0) } else if g.explored[i] > 0 { (0.55, 0.46) } else { (0.62, 1.0) };
             // the lay of the land always shows; whose it is stays secret until you have been there
             let k = Color::new(0.02, 0.03, 0.04, if g.explored[i] > 0 { a * 0.6 } else { a });
@@ -127,13 +211,20 @@ impl App {
             let f = &mut self.scene.fog[i];
             *f += (w - *f) * ease;
         }
-        self.fog_tex.update(&self.fog_img);
+        if fog_due {
+            self.fog_tex.update(&self.fog_img);
+        }
 
         g.wx.clock = ((g.t + 40.0) / 360.0).rem_euclid(1.0);
         // heavy cloud makes it dusky enough for the street lamps
         let dark = darkness(g.t + 40.0).max(g.wx.gloom());
         let eye = v.eye();
-        let mut m = M::world(eye, dark, self.scene.fog.clone());
+        let mut m = if low {
+            let (v, a) = std::mem::take(&mut self.scene.lists);
+            M::live(eye, dark, v, a)
+        } else {
+            M::world(eye, dark, self.scene.fog.clone())
+        };
         let inside = |x: f32, y: f32, r: f32| x > wr.x - r && x < wr.x + wr.w + r && y > wr.y - r && y < wr.y + wr.h + r * 2.0;
 
         // who and what is in view
@@ -197,20 +288,9 @@ impl App {
                 }
             }
         }
-        let warm = c(0xffd08a);
-        for &(bx, by) in &blocks {
-            let (x, y) = (bx as f32 * ROAD, by as f32 * ROAD);
-            if !crate::areas::is_city(bx, by) {
-                crate::land::lights(&mut m, bx, by, t);
-                continue;
-            }
-            m.light(x + 14.0, y + 14.0, 135.0, warm, 0.85);
-            m.light(x + 359.0, y + 191.0, 110.0, warm, 0.7);
-            crate::more::block_lights(&mut m, bx, by);
-            if hsh(bx, by, 77) < 0.5 && lod > 0 {
-                // neon spilling onto the pavement
-                let col = [c(0xff4df0), c(0x4dfff0), c(0xff7a3a), c(0x7a6aff)][(hsh(bx, by, 78) * 3.99) as usize];
-                m.light(x + 80.0 + hsh(bx, by, 79) * 240.0, y + 380.0, 110.0, col, 0.55);
+        if !low || lod > 0 {
+            for &(bx, by) in &blocks {
+                block_lamps(&mut m, bx, by, lod, t);
             }
         }
         for &i in &list {
@@ -219,15 +299,8 @@ impl App {
             if !e.done {
                 continue;
             }
-            let d = bt.d();
-            match bt {
-                BT::Lab(_) => m.light(e.x, e.y + d.s * 0.4, d.s * 1.7, d.smoke.unwrap_or(WHITE), 0.75),
-                BT::Front(_) => m.light(e.x, e.y + 52.0, 140.0, if e.shut > 0.0 { c(0x4060ff) } else { c(0xffb060) }, 0.9),
-                BT::Hq => m.light(e.x, e.y + 50.0, 230.0, lighten(FAC[e.f].c, 0.2), 0.8),
-                BT::Airstrip | BT::Port => m.light(e.x, e.y, 200.0, c(0xfff0c0), 0.8),
-                BT::Wall | BT::Spikes => {}
-                _ if d.atk.is_some() => m.light(e.x, e.y, 90.0, c(0xfff0c0), 0.7),
-                _ => m.light(e.x, e.y + d.s * 0.4, d.s * 1.4, c(0xffd890), 0.7),
+            if let Some((x, y, r, col, k)) = glow_of(e, bt) {
+                m.light(x, y, r, col, k);
             }
             if e.is(BT::Tower) {
                 m.light(e.x + e.ang.cos() * 150.0, e.y + e.ang.sin() * 150.0, 90.0, c(0xfffac8), 0.7);
@@ -333,15 +406,45 @@ impl App {
             hot.push((mwx, mwy));
         }
         let rain = g.wx.rain;
-        m.flash(crate::more::lightning(t, g.wx.storm));
+        let flash = crate::more::lightning(t, g.wx.storm);
+        m.flash(flash);
         m.scenery = true;
-        crate::land::terrain(&mut m, wr, t, lod);
+        let mut tiles = vec![];
+        if low {
+            // a building being placed clears its spot once the mouse rests
+            if self.scene.rest.0 != ghost {
+                self.scene.rest = (ghost, now);
+            }
+            let still = ghost.filter(|_| now - self.scene.rest.1 > 0.18);
+            let l = self.scene.low.get_or_insert_with(crate::low::Low::new);
+            if now - l.plan_t > 0.2 || l.plan_t < 0.0 {
+                l.plan_t = now;
+                l.set_plan(low_plan(g, still), &g.folk.taken);
+            }
+            if std::env::var("LL_TILES").is_ok() && self.scene.count % 40 == 3 {
+                l.measure(&v, &crate::low::Now { taken: &g.folk.taken, decor: &self.decor, night: m.night, snow: g.wx.snow });
+            }
+            tiles = l.update(&v, &crate::low::Now { taken: &g.folk.taken, decor: &self.decor, night: m.night, snow: g.wx.snow });
+        } else {
+            // give the tiles' memory back
+            self.scene.low = None;
+            crate::land::terrain(&mut m, wr, t, lod);
+        }
         let mut city = City { solid: vec![], hot: vec![], eye, sink: &mut self.scene.sink, dt, t, lod, taken: &g.folk.taken, wet: g.wx.wet, snow: g.wx.snow, rec: None };
         for &(bx, by) in &blocks {
             let area = Rect::new(bx as f32 * ROAD - 40.0, by as f32 * ROAD - 340.0, ROAD + 80.0, ROAD + 380.0);
             let wide = Rect::new(area.x - 170.0, area.y, area.w + 340.0, area.h);
             city.solid = solid.iter().copied().filter(|r| r.overlaps(&wide)).collect();
             city.hot = hot.iter().copied().filter(|p| wide.contains(vec2(p.0, p.1))).collect();
+            if low {
+                if lod > 0 && crate::areas::is_city(bx, by) {
+                    city.peds(&mut m, bx, by);
+                }
+                if !crate::low::low() && crate::areas::is_city(bx, by) {
+                    city.wet(&mut m, bx, by, rain);
+                }
+                continue;
+            }
             city.streets(&mut m, bx, by);
             crate::land::roads(&mut m, bx, by, lod);
             if !crate::areas::is_city(bx, by) {
@@ -355,7 +458,7 @@ impl App {
             city.wet(&mut m, bx, by, rain);
         }
         for d in &self.decor {
-            if inside(d.x, d.y, 30.0) && lod > 0 && !solid.iter().any(|s| d.x + 14.0 > s.x && d.x - 14.0 < s.x + s.w && d.y + 14.0 > s.y && d.y - 14.0 < s.y + s.h) {
+            if !low && inside(d.x, d.y, 30.0) && lod > 0 && !solid.iter().any(|s| d.x + 14.0 > s.x && d.x - 14.0 < s.x + s.w && d.y + 14.0 > s.y && d.y - 14.0 < s.y + s.h) {
                 crate::life::draw_decor(&mut m, d, lod);
             }
         }
@@ -404,7 +507,11 @@ impl App {
         let pos = |e: &Ent| self.scene.poses.get(e.id).map(|p| (p.x, p.y)).unwrap_or((e.x, e.y));
 
         // ---------- weather on the ground ----------
-        crate::weather::sky_marks(&mut m, &g.wx, wr, t);
+        if crate::low::low() {
+            crate::more::bolts(&mut m, wr, t, g.wx.storm);
+        } else {
+            crate::weather::sky_marks(&mut m, &g.wx, wr, t);
+        }
 
         // ---------- ground markings ----------
         m.drape = true;
@@ -551,6 +658,7 @@ impl App {
                 }
             }
         }
+        let crew = (m.v.len(), m.a.len());
         for &i in &list {
             let e = &g.ents[i];
             let Kind::U(ut) = e.kind else { continue };
@@ -594,6 +702,8 @@ impl App {
                 unit(&mut m, &yaw(&at(x, y, G), a), o.ut, POL, &UnitLook { ang: a, walk: t * 60.0 + s, run, flash: 0.0, swing: 0.0, rank: 0, hurt: 0.0 }, t, 9000 + i as u32);
             }
         }
+
+        let crew = [crew.0..m.v.len(), crew.1..m.a.len()];
 
         // ---------- shipments ----------
         for d in g.active.iter().filter(|d| d.route > 0) {
@@ -930,13 +1040,20 @@ impl App {
         }
 
         // ---------- to the screen ----------
+        let m_night = m.night;
         let rt = self.post.target();
         let mut cam = v.camera();
         cam.render_target = rt.clone();
         set_camera(&cam);
         clear_background(Color::new(0.022, 0.03, 0.045, 1.0));
         self.scene_parts = (m.v.len() + m.a.len()) / 4;
-        m.flush(&self.scene.studs);
+        if let (true, Some(l)) = (low, &mut self.scene.low) {
+            self.scene_parts += l.quads(&tiles);
+            l.draw(&tiles, &mut m, crew, &self.scene.studs, &cam, m_night, flash);
+            self.scene.lists = (std::mem::take(&mut m.v), std::mem::take(&mut m.a));
+        } else {
+            m.flush(&self.scene.studs);
+        }
         set_default_camera();
         if rt.is_some() {
             // glow is stronger at night, when the neon carries the picture
@@ -1018,7 +1135,9 @@ impl App {
             draw_rectangle(0.0, 0.0, sw, sh, Color::new(1.0, 0.97, 0.85, (g.nuke_flash / 1.6).min(1.0) * 0.9));
         }
         crate::weather::draw_weather(&v, t, &g.wx, dark);
-        draw_texture_ex(&self.vignette, 0.0, 0.0, WHITE, DrawTextureParams { dest_size: Some(vec2(sw, sh)), ..Default::default() });
+        if !crate::low::low() {
+            draw_texture_ex(&self.vignette, 0.0, 0.0, WHITE, DrawTextureParams { dest_size: Some(vec2(sw, sh)), ..Default::default() });
+        }
         if let Some((s, col)) = tip {
             let tw = self.ui.measure(&s, 15) + 14.0;
             draw_rectangle(mx + 18.0, my + 14.0, tw, 24.0, Color::new(0.03, 0.04, 0.05, 0.85));

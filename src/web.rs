@@ -12,6 +12,8 @@ unsafe extern "C" {
     fn ll_pointer_in() -> bool;
     fn ll_full_screen() -> bool;
     fn ll_playing(on: bool);
+    fn ll_graphics() -> i32;
+    fn ll_keep_graphics(n: i32);
 }
 
 /// Keep the saved game in this browser. False when the browser will not (private window, no room).
@@ -41,6 +43,13 @@ pub fn pointer_in() -> bool {
 }
 pub fn full_screen() -> bool {
     unsafe { ll_full_screen() }
+}
+/// The graphics level chosen in this browser before.
+pub fn graphics() -> Option<u8> {
+    u8::try_from(unsafe { ll_graphics() }).ok()
+}
+pub fn keep_graphics(n: u8) {
+    unsafe { ll_keep_graphics(n as i32) }
 }
 /// Tell the page if a game is going on, so that it asks before it is closed.
 pub fn playing(on: bool) {

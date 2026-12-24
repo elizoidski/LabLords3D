@@ -35,7 +35,10 @@ original v9 code. The one rule change is how crew walk (below).
 
 ### 3D v2
 - Neon glow and a colour grade: signs, labs and headlights now bloom, and nights look deep blue instead of flat.
-  F3 turns it off and on. On a slow PC it switches itself off once if the game drops under 30 fps for a while.
+  (On Medium and High graphics.)
+- Three graphics levels: Low, Medium and High. The game starts on Low, which is made for Chromebooks and old laptops:
+  the whole map still shows, with fewer small bricks and no glow. Medium adds the glow, smooth edges and more detail;
+  High is the full look for fast computers. Change it with F3, on the main menu or in the pause menu. It is remembered.
 - Buildings that fall leave a scorch mark, glowing embers and rubble, which fade over four minutes. Looks only.
 - The minimap shows the city blocks with the roads between them, and your land in your colour.
 - The raid title card no longer squashes RAID and the gang name together, and long gang names shrink to fit.

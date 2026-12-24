@@ -954,9 +954,13 @@ impl App {
             self.toggle_voices();
         }
         y += h + 5.0;
-        if self.ui.switch(Rect::new(x, y, w, h), Ic::Sun, "Glow and colour grade (F3)", self.post.on) {
-            self.post.on = !self.post.on;
-            self.post.auto_off = true;
+        self.ui.text("Graphics (F3)", x + 10.0, y + h / 2.0 + 5.0, 16, INK);
+        let bw = (w - 118.0) / 3.0;
+        for (i, (k, n)) in crate::low::LEVELS.into_iter().enumerate() {
+            if self.ui.choice(Rect::new(x + 118.0 + i as f32 * bw, y, bw - if i < 2 { 5.0 } else { 0.0 }, h), n, crate::low::gfx() == k, ACID) {
+                self.set_graphics(k);
+                self.play(Sfx::Click);
+            }
         }
         y += h + 5.0;
         if self.ui.switch(Rect::new(x, y, w, h), Ic::Full, "Full screen (F11)", self.hud.fs) {
@@ -1015,7 +1019,7 @@ impl App {
                 ("1..4, Space", "Pick in an event / continue"),
                 ("P, Esc", "Pause, cancel or close"),
                 ("M, N", "Music, voices"),
-                ("F2, F3, F11", "Photo mode, glow, full screen"),
+                ("F2, F3, F11", "Photo mode, graphics, full screen"),
                 ("F5", "Save the game"),
             ],
             &[
@@ -1176,8 +1180,8 @@ impl App {
             }
         }
         cy += 48.0 + gap;
-        let sw3 = (iw - 20.0) / 3.0;
-        if self.ui.switch(Rect::new(ix, cy, sw3, 36.0), Ic::Help, "Tutorial with Skeeter", self.tut_on) {
+        let sw3 = (iw - 30.0) / 4.0;
+        if self.ui.switch(Rect::new(ix, cy, sw3, 36.0), Ic::Help, "Tutorial", self.tut_on) {
             self.tut_on = !self.tut_on;
             self.play(Sfx::Click);
         }
@@ -1187,6 +1191,11 @@ impl App {
         }
         if self.ui.switch(Rect::new(ix + (sw3 + 10.0) * 2.0, cy, sw3, 36.0), Ic::Note, "Music", self.music_on) {
             self.music_on = !self.music_on;
+            self.play(Sfx::Click);
+        }
+        let k = crate::low::gfx();
+        if self.ui.button(Rect::new(ix + (sw3 + 10.0) * 3.0, cy, sw3, 36.0), &format!("Graphics: {}", crate::low::LEVELS[k as usize].1), true, ACID) {
+            self.set_graphics(crate::low::LEVELS[(k as usize + 1) % 3].0);
             self.play(Sfx::Click);
         }
         cy += 36.0 + gap;

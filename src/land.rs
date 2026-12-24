@@ -360,12 +360,30 @@ fn half_view(eye: Vec3, wr: Rect, y: f32) -> f32 {
 
 /// The ground mesh, water and everything past the edge of the map. `wr` is what the camera sees.
 pub fn terrain(m: &mut M, wr: Rect, t: f32, lod: u8) {
-    let (s, p) = (shape(), paint());
     let k = if lod > 0 { 1 } else if wr.w < 7600.0 { 2 } else { 4 };
     let d = RES * k as f32;
     let eye = m.eye;
     let cx = eye.x;
     let (j0, j1) = ((((wr.y - 160.0).max(-3900.0) + EDGE) / d).floor() as i32, (((wr.y + wr.h + 330.0).min(WH + 3900.0) + EDGE) / d).ceil() as i32);
+    ground_mesh(m, k, t, lod, (j0, j1), |j| {
+        let half = half_view(eye, wr, j as f32 * d - EDGE);
+        (((cx - half + EDGE) / d).floor() as i32, ((cx + half + EDGE) / d).ceil() as i32)
+    });
+    // the parts of the picture past the last block
+    beyond(m, t, lod, |x, y, r| y > wr.y - r && y < wr.y + wr.h + r + 100.0 && (x - cx).abs() < half_view(eye, wr, y) + r);
+}
+/// The same for one tile of the Low graphics.
+pub fn tile(m: &mut M, r: Rect, t: f32, lod: u8) {
+    let k = if lod > 0 { 2 } else { 4 };
+    let n = |v: f32| ((v + EDGE) / (RES * k as f32)).round() as i32;
+    let (a, b) = (n(r.x), n(r.x + r.w));
+    ground_mesh(m, k, t, lod, (n(r.y), n(r.y + r.h)), |_| (a, b));
+    beyond(m, t, lod, |x, y, _| r.contains(vec2(x, y)));
+}
+/// Ground and water in squares of `k` steps, for some rows and the columns `span` gives for each.
+fn ground_mesh(m: &mut M, k: i32, t: f32, lod: u8, (j0, j1): (i32, i32), span: impl Fn(i32) -> (i32, i32)) {
+    let (s, p) = (shape(), paint());
+    let d = RES * k as f32;
     let pos = |i: i32, j: i32| {
         let q = fold(i * k, j * k);
         (vec3(i as f32 * d - EDGE, s.g[q], j as f32 * d - EDGE), q)
@@ -390,9 +408,7 @@ pub fn terrain(m: &mut M, wr: Rect, t: f32, lod: u8) {
     let mut old: Option<(i32, Vec<(Vec3, usize, [u8; 4])>)> = None;
     let mut pools: Vec<(i32, i32, i32)> = vec![];
     for j in j0..j1 {
-        let y = j as f32 * d - EDGE;
-        let half = half_view(eye, wr, y);
-        let (a, b) = (((cx - half + EDGE) / d).floor() as i32, ((cx + half + EDGE) / d).ceil() as i32);
+        let (a, b) = span(j);
         let (oa, top) = old.take().unwrap_or_else(|| (a, row(m, j, a, b)));
         let low = row(m, j + 1, a, b);
         for i in a..b {
@@ -452,8 +468,9 @@ pub fn terrain(m: &mut M, wr: Rect, t: f32, lod: u8) {
     for (i, j, k) in pools {
         pool(m, [fine(i, j), fine(i + k, j), fine(i + k, j + k), fine(i, j + k)], t, lod, i, j);
     }
-    // the parts of the picture past the last block
-    let seen = |x: f32, y: f32, r: f32| y > wr.y - r && y < wr.y + wr.h + r + 100.0 && (x - cx).abs() < half_view(eye, wr, y) + r;
+}
+/// What stands past the edge of the map, where `seen` (x, y, reach) says so.
+fn beyond(m: &mut M, t: f32, lod: u8, seen: impl Fn(f32, f32, f32) -> bool) {
     let mut far = vec![];
     for by in -OUT..areas::LN as i32 + OUT {
         for bx in -OUT..areas::LN as i32 + OUT {
