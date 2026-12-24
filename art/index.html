@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>Lab Lords portraits</title>
+<style>body{margin:0;background:#14101c;display:flex;flex-wrap:wrap}svg{display:block}</style>
+<script src="rig.js"></script><script src="cast.js"></script>
+<script>
+// ?c=name&f=talk|blink draws one at full size; ?sheet=a,b,c draws several; nothing draws everyone
+const q = new URLSearchParams(location.search), one = q.get('c');
+if (one) document.write(portrait(CAST[one], q.get('f') || ''));
+else for (const k of (q.get('sheet') || Object.keys(CAST).join()).split(',')) document.write(`<iframe style="border:0;width:320px;height:400px" srcdoc='${('<style>body{margin:0;zoom:.5}</style>' + portrait(CAST[k], q.get('f') || '')).replace(/'/g, '&#39;')}'></iframe>`);
+</script>

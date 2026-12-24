@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><title>Lab Lords portraits: export sheet</title>
+<style>body{margin:0;width:3200px;display:flex;flex-wrap:wrap}iframe{border:0;width:640px;height:800px}</style>
+<script src="rig.js"></script><script src="cast.js"></script>
+<script>
+// Lays every portrait out at full size, five across, for export.ps1 to cut up. ?f=talk or ?f=blink picks the frame.
+const f = new URLSearchParams(location.search).get('f') || '';
+for (const k in CAST) document.write(`<iframe srcdoc='${('<style>body{margin:0;overflow:hidden}svg{display:block}</style>' + portrait(CAST[k], f)).replace(/'/g, '&#39;')}'></iframe>`);
+</script>

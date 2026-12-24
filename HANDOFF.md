@@ -1,0 +1,155 @@
+# v3 notes (23 December 2026): read this before the older notes below
+
+Where this section and the older notes disagree, this section is right.
+
+| File | What it does |
+|---|---|
+| `areas.rs` | The plan of the world: areas, river, hills, ponds, roads, where you can build. `areas::check` runs with `LL_TOUR` |
+| `land.rs`, `animals.rs` | Draws the countryside and its wildlife |
+| `town.rs`, `city.rs`, `kit.rs`, `landmarks.rs`, `more.rs` | The city. `town::kind` is the single plan of what stands on a block |
+| `folk.rs`, `folkui.rs` | The people, their deals, the talk card and the Clients tab |
+| `weather.rs` | The weather. `life.rs` has the traffic, which follows the real roads |
+| `theme.rs`, `hud.rs` | The look of the interface and the main screen |
+
+- `Game::gen_offer` (folk.rs) decides who asks for a deal: mostly clients, sometimes a gang boss (`Game::boss_of`). The boss haggle
+  lines are recorded, so keep bosses on the board: `LL_VOICES=1` checks the recordings and `LL_FOLK=1` checks that bosses turn up.
+  People you meet in the street have text only, no recordings.
+- `App::covered` says when a window hides dialogue boxes. Add any new full-screen window to it.
+- Saving (`save.rs`): one slot, `LabLords3D.save` next to the exe. The `save_struct!` / `save_enum!` lists at the end of each file must name every
+  field (it does not compile otherwise). Raise `VERSION` in `save.rs` when a saved struct or enum changes. `LL_SAVETEST=1` checks that
+  a loaded game plays on exactly like the saved one in all four worlds.
+- New tests: `LL_TOUR="map"` or `"bx,by,zoom,tilt,name;..."` (with `LL_TEST=1`, `LL_SHOT`, and `LL_TOD`, `LL_WX`, `LL_BIOME`), `LL_FOLK=1`,
+  `LL_UI=1` (with `LL_TEST=1 LL_BIZ=1`), `LL_W` / `LL_H` for the window size.
+- 24 December fixes: taking over an allied gang no longer ends the game (`Game::merge` removes their Compound before the rest changes
+  hands, because `deaths()` treats any dead Compound of faction 0 as a loss), the menu no longer crashes after five minutes, and the
+  game over screen has "Load my last save".
+- Tests for those: `LL_TAKEOVER=1` gets rid of every gang in every way (add `LL_SAVE=<file>` to start from a copy of a saved game), and
+  `LL_IDLE=1` with `LL_SAVE=<file>` checks the menu and the load button.
+- `release.ps1` builds the exe for sharing, without folder names from the PC it was built on.
+- Known: the police shakedown convoy cannot reach 19 far blocks on the map's edge, so no convoy comes there. A few walkers can stand in
+  shallow water. Some trees stand in crop fields.
+# Handoff notes (19 December 2026)
+
+Lab Lords v9 is the original 2D game. This folder is a copy of it with the drawing replaced by a 3D brick city. It is
+playable from start to finish with every v9 system still in place.
+
+## What was asked for
+- The same game, still in Rust, in a blocky toy style like Roblox, but not made in Roblox.
+- The same mood as the original (dark city, neon, rain), with much more map detail because it is 3D.
+- Careful work with good graphics, as few visual bugs as possible, and characters that move freely.
+- Freedom to add ideas that make the game better.
+
+## Build
+- Install Rust (edition 2024; last built with rustc 1.100, x86_64-pc-windows-msvc). That target also needs the Visual
+  Studio C++ build tools.
+- `cargo run --release`, or `cargo build --release` for `target/release/lablords.exe`. The exe needs no other files: the
+  fonts are built in and all sound is synthesized when it starts.
+- Only `macroquad` is in `vendor/` (patched, see README). Cargo downloads the other crates on the first build, so that
+  one needs internet.
+- `.cargo/config.toml` raises the main thread's stack to 16 MB for the windows-gnu target only. The msvc build has run
+  without it. If a deep call ever overflows there, add the matching msvc setting (`/STACK:16777216`).
+
+## What changed from v9
+Files that are the same as v9: `audio.rs` (apart from `city()` at the end), `defs.rs`, `empire.rs`, `v7.rs`, `v8.rs`, `v9.rs`,
+`trailer.rs`.
+
+| File | What it does now |
+|---|---|
+| `blocky.rs` (new) | The brick engine: `M` collects boxes, cylinders, balls and decals every frame with light and fog per corner. Also crew figures, trees and cars |
+| `builds.rs` (new) | 3D models for every building, front and defense, with level dressing |
+| `city.rs` (new) | Roads, sidewalks, houses, towers, parks, yards, pedestrians |
+| `more.rs` (new) | Fairground, night market, church, motel, wet streets, blimp, birds, lightning, helicopter |
+| `faces.rs` (new) | 3D leader line-up and the takedown scene |
+| `world3d.rs` (new) | Draws the running game: lights, city, units, effects, then the flat bars and labels. Also `pick` (what is under the mouse) |
+| `nav.rs` (new) | Route finding for everyone on foot |
+| `life.rs` (new) | Traffic, and the eased positions crew are drawn at. Looks only |
+| `game.rs` | **Rule change:** crew use `nav.rs` to walk, stand 3 units further apart, and step out of their own buildings when idle. The old `steer` is the fallback when no route is ready |
+| `render.rs` | `View` is now a real 3D camera with adjustable tilt. Much of the old 2D drawing is still here, and not all of it is used |
+| `main.rs` | Brick-style buttons and icons, new keys, city sounds, test modes. The map no longer scrolls after the mouse leaves the window |
+| `ui7.rs`, `ui8.rs`, `ui9.rs` | Drawing only |
+| `grind.rs` | Extra test modes |
+
+New keys: PageUp / PageDown tilt, End resets it, F2 photo mode.
+
+## Things to know before editing
+- A block's kind comes from its grid position, in `City::interior`. `more::block_lights`, `more::fair_near` and the
+  `LL_BLOCKS` test repeat those conditions, so change them together.
+- Anything tall must go through `City::stand`. That is what lowers it when it would hide crew, and what tells the route
+  finder it is there. Smaller scenery is found by scanning the geometry in `city::footprints`.
+- Detail level depends on zoom: 0 below 0.72, 1 below 1.5, otherwise 2.
+- Crew are drawn at eased positions (`life::Poses`), a few units from where the rules say they are.
+- `M::shadow` and other see-through parts draw after the solid ones and do not write depth.
+- Screenshots saved by the test modes have an alpha channel. Ignore alpha when viewing them, or shadows look white.
+
+## Tests
+Set these as environment variables. `LL_TEST`, `LL_VIS`, `LL_FILM`, `LL_BLOCKS`, `LL_MODELS`, `LL_PICK` and `LL_PERF` open a
+window and need both `LL_TEST=20` and `LL_SHOT=<folder\prefix>` for the pictures.
+
+| Variable | Does |
+|---|---|
+| `LL_TEST=20` | Self-test with screenshots; ends with "self-test ok" |
+| `LL_FUZZ=20` | Plays 20 random minutes without a window; add `LL_BIOME=0` to `3` for the city |
+| `LL_MOVE=6` | Sends crowds across the map and counts anyone stuck or inside a building |
+| `LL_CARS=10` | Traffic alone: cars inside each other, people inside cars |
+| `LL_VIS=12` | Draws each view twice, a hair apart, and lists patches that flicker |
+| `LL_FILM=1` | 40 frames of a crew crossing town |
+| `LL_BLOCKS=1`, `LL_MODELS=1` | Pictures of each new block and of every model |
+| `LL_PICK=1` | Simulated clicks on 3D buildings and crew |
+| `LL_PERF=1` | Frame time at several zooms |
+| `LL_SOUNDS=<folder>` | Writes the city sounds as WAV files |
+
+PowerShell example: `$env:LL_FUZZ='20'; .\target\release\lablords.exe | Out-Host; Remove-Item Env:LL_FUZZ`
+
+Last results: stuck 0.28% of two-second walks (1.86% with v9's steering), nobody inside a rival building, traffic
+overlap 0.06%, 20-minute fuzz runs in all four cities without a crash, slowest measured view about 10 ms a frame
+on an RTX 5070.
+
+## Guesses nobody has confirmed
+- The default camera angle (`render::PITCH`).
+- Tall buildings shrinking to a low slab when they block the view.
+- How the six leaders look in 3D.
+- Which city sounds play and how loud. They were checked by their levels, never by ear.
+
+## Known issues and gaps
+- The last build (route finding, traffic, city sounds) was tested by simulation and screenshots, not played by hand.
+  Building, land, training, the bomb, the flask and fighting were played with real clicks in the build before it.
+- The v9 feature list was not walked through item by item. Double-click select and a completed upgrade were not tried.
+- The balance run (`LL_GRIND`) was not repeated. Better walking helps every gang, so raids may arrive sooner.
+- Crew still make sharp turns in crowded yards and can brush past small scenery. Nobody on foot avoids moving cars; the
+  cars stop, and the drawing nudges people aside.
+- `LL_VIS` still lists some patches. The ones looked at closely were thin edges shimmering, not surfaces fighting.
+- Pedestrians walk fixed laps and ignore fights.
+
+## Next ideas
+1. Play a full game by hand, listen to the new sounds, and fix what feels off.
+2. Pedestrians that run from gunfire, and drivers that turn round.
+3. (Done in 3D v2: rubble and scorch marks, see src/game.rs SCARS and world3d.rs.)
+4. More block types, such as a harbour front, a stadium or a train station by the tracks.
+5. A fuller quality setting for slower PCs (3D v2 has F3 for the glow, src/post.rs), and cached geometry for blocks that do not move.
+6. Gameplay additions, agreed with the owner first.
+
+## 3D v2 (this copy)
+- src/post.rs: the scene renders into a 4x MSAA target, then a bright pass and blur at quarter size, a colour grade
+  (night uniform) and additive bloom. F3 toggles; auto-off once below 30 fps for ~6 s. LL_NOPOST=1 starts with it
+  off, LL_BLOOMONLY=1 draws only the bloom (debug). The bright pass flips Y once; the blur passes must not.
+- Perf note: under the container's software GL the glow costs far more than on a real GPU; LL_PERF numbers with
+  the glow on include a GPU flush, so compare with LL_NOPOST=1 only as a rough guide.
+- **Asked for by the owner:** there is no fog of war. `compute_fog` marks everything seen, so the gray drawing in blocky.rs is unused.
+  The Camera post did nothing else and left the build tab (old saves may still hold one); the Spy satellite keeps its effect on covert ops.
+  Night, fog, sand and snow are kept light so the ground stays readable (`M::world`, `draw_weather`).
+- **Rule change, asked for by the owner:** all crew of all gangs phase through buildings, walls and scenery. It is one
+  switch, `nav::PHASE`; false brings back route finding. With it on, `LL_MOVE` is expected to find crew inside buildings.
+- SCARS (game.rs) is a visual list filled when a building dies; world3d.rs draws scorch, embers and rubble.
+- Minimap (main.rs draw_minimap) draws land blocks by owner. Self-test adds a `_rubble` shot.
+- The self-test's buy-and-build step now looks for a block your territory reaches; at the 20 s test point none
+  qualify, so it prints nothing. Buy-and-build itself was not changed.
+- **Painted portraits:** `src/portraits.rs` shows them (dialogue, haggling, menu, raid card, takedown, Rivals tab, side
+  panel, end screen). The art is code: `art/rig.js` is the style, `art/cast.js` the 15 characters, `art/index.html` a
+  preview. After changing it run `art/export.ps1` (uses Edge) to redraw `assets/faces`, then build. The mouth and eye
+  patch areas in `export.ps1` and `portraits.rs` must match. `LL_FACES=1` with `LL_TEST` saves a sheet of all of them.
+
+- **Voices:** `assets/voices/lines.txt` lists every spoken line. `src/voices.rs` plays them: dialogue boxes find their clip by the
+  words on screen, and short lines (leaders, the captain) are asked for with `lead_say` / `cop_say` and shown as a subtitle. If
+  you change a character's words, change them in `lines.txt` too, delete that clip and run `record.ps1` then `record.ps1 -Index`
+  (in `LABlords3D\voice-work\voxcpm2`), which writes `src/voice_clips.rs`. `LL_VOICES=1` checks that every line has a clip.
+  Haggling is recorded without the product, amount and price, which change every time. Alliance messages in the corner are not voiced.

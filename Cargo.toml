@@ -1,0 +1,16 @@
+[package]
+name = "lablords"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+macroquad = { version = "0.4", features = ["audio"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
+
+# macroquad with a fixed glyph atlas (the stock one could grow forever and overflow the stack)
+[patch.crates-io]
+macroquad = { path = "vendor/macroquad" }

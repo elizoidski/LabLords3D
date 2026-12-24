@@ -1,0 +1,109 @@
+# Every spoken line. Columns, split by " | ": who, id, text as the game shows it (* = anything), text as spoken (= means the same).
+# who "boss" is recorded by all six rival bosses. Lines with "-" as game text are played by id. Record with voice-work\voxcpm2\record.ps1
+skeeter | t1 | Evening, boss. Name's Skeeter. Forty years I've walked these streets, and I know every crack in 'em. Let an old man show you around. All it'll cost you is a sandwich. | =
+skeeter | t2 | First, look around. WASD or the arrow keys move the camera, mouse wheel zooms. Take your time. A city tells you things, if you let it. | First, look around. Use the arrow keys to move the camera, and the mouse wheel to zoom. Take your time. A city tells you things, if you let it.
+skeeter | d2 | Beautiful, ain't she? I've slept in most of it. | =
+skeeter | t3 | That's your crew. Left-click one to grab 'em, or drag a box for a bunch. Then RIGHT-click somewhere to send 'em. Treat 'em right and they'll walk through fire for you. | That's your crew. Left click one to grab 'em, or drag a box for a bunch. Then right click somewhere to send 'em. Treat 'em right, and they'll walk through fire for you.
+skeeter | d3 | See that? They listen. Took me forty years to learn that trick, and I still ain't got it. | =
+skeeter | t4 | Money comes from labs. Pick one in the build tabs on the right (or press 1) and click inside your green land. Start with weed. Small and steady. The ones who start big end up sleeping next to me. | Money comes from labs. Pick one in the build tabs on the right, or press one, and click inside your green land. Start with weed. Small and steady. The ones who start big end up sleeping next to me.
+skeeter | d4 | Your first lab. I've seen empires start with less. | =
+skeeter | t5 | You can only build on land you own, the green squares. Need more? Press L, or the Land button up top, and click a block touching yours. Or just try to build past the edge and I'll buy it for you. With YOUR money. | You can only build on land you own, the green squares. Need more? Press the Land button up top, and click a block touching yours. Or just try to build past the edge, and I'll buy it for you. With your money.
+skeeter | d5 | Real estate! My last landlord was a dumpster. Fair man. Very quiet. | =
+skeeter | t6 | Click your Crew house and train some muscle with the number keys. Cops, rivals, my cousin Dale, sooner or later everybody comes knocking. | =
+skeeter | d6 | Fresh recruits. Learn their names, boss. It matters more than you'd think. | =
+skeeter | t7 | Press G for the Empire. Deals, fronts to wash your money, other gangs, the stock market later... Deals pay big. And when a buyer haggles, let 'em talk first. Silence costs nothing. | Press G for the Empire. Deals, fronts to wash your money, other gangs, and later, the stock market. Deals pay big. And when a buyer haggles, let 'em talk first. Silence costs nothing.
+skeeter | d7 | Look at all them tabs. Like a menu. Been a while since I've seen a menu. | =
+skeeter | t8 | Q is your boss's special move, E throws a laced bomb from your Compound. Space finds your boss, H takes you home, F1 lists every key. I wrote 'em on my arm once, but it rained. | Q is your boss's special move. E throws a laced bomb from your compound. Space finds your boss, H takes you home, and F one lists every key. I wrote 'em on my arm once, but it rained.
+skeeter | t9 | Up top-left you've got your Act and a street job. Finish goals, get paid, get stronger. One step at a time. That's how you cross a city, and that's how you take one. | Up top, on the left, you've got your act and a street job. Finish goals, get paid, get stronger. One step at a time. That's how you cross a city, and that's how you take one.
+skeeter | t10 | In the end, you own the WHOLE city, or it owns you. Every gang. Even your friends, eventually. Cold, I know. I'll be around, boss. Behind the laundromat, where it's warm. | In the end, you own the whole city, or it owns you. Every gang. Even your friends, eventually. Cold, I know. I'll be around, boss. Behind the laundromat, where it's warm.
+skeeter | a1 | Corner Boy no more! You're a Hustler now. I've watched a hundred kids stand on that corner. You're the first one who looked up. | =
+skeeter | a2 | Shot Caller! People are saying your name on the block, boss. Quietly. That's how you know it's real. | =
+skeeter | a3 | Kingpin! I knew three kingpins. They all stopped listening. Don't you stop listening. | =
+skeeter | a4 | Overlord. You own more of this town than the pigeons do. One more step, boss. Mind your footing. | =
+skeeter | q1 | A crack house, boss? I knew good people who walked into places like that. It'll pay. Just don't ask me to like it. | =
+skeeter | q2 | Cops! Everybody stay calm. I've been chased by their fathers. They get tired. | =
+skeeter | q3 | We lost a building. It happens. Bricks come back, boss. Count your people first. | =
+skeeter | q4 | A hundred grand. Never seen that much in one place. Remember what it felt like to have nothing, boss. It keeps you sharp. | =
+skeeter | q5 | Heat's at seventy. When the birds stop singing, you get off the street. Bribe somebody, maybe? Empire > Police. | Heat's at seventy. When the birds stop singing, you get off the street. Bribe somebody, maybe? Open the Empire, and look under Police.
+skeeter | q6 | Rep ten! People cross the street when your crew walks by. They do that for me too, but for you it's respect. | =
+rex | i1 | Hey! Hey hey. Rex Voltaire, Quantum Pineapple. I'm wearing a leather jacket right now. You can't see it. It's very shiny. | =
+rex | i2 | Word is you've got cash. Like, a LOT of cash, from, uh, let's say 'agriculture'. I don't judge. I make chips. | Word is you've got cash. Like, a lot of cash, from, uh, let's say, agriculture. I don't judge. I make chips.
+rex | i3 | Here's the deal: open Empire > Stocks. Buy shares, the price goes up, you sell, you're richer. Price goes down, you cry. That's it, that's the market. | Here's the deal. Open the Empire, then Stocks. Buy shares, the price goes up, you sell, you're richer. Price goes down, you cry. That's it, that's the market.
+rex | i4 | Some pay you dividends just for holding. Some swing like crazy. Every trade costs half a percent. And sometimes I'll call with a little tip. Wink. Legally, I did not wink. | =
+company | up | Rex again. Psst. {} (* | Rex again. Psst. {}. Something big is coming in about a minute. Up. Way up. You didn't hear it from me. You heard it from my jacket.
+company | down | Rex here, quick one. If you hold {} (* | Rex here, quick one. If you hold {}, maybe, don't. In about a minute. I'm just a guy in a jacket, saying words.
+boss | open1 | So you're the one with the * | So you're the one with the product. I've got cash on the table. That's my number, don't get cute.
+boss | open2 | * I'd say that's generous, but I don't say things that aren't true. | Here's my offer. I'd say that's generous, but I don't say things that aren't true.
+boss | open3 | Word is your * | Word is, your product is the real thing. Talk to me.
+boss | open4 | My people want * | My people want what you're selling. I brought the cash. You bring the product, and nobody gets hurt. Joking. Mostly.
+boss | deal | *Pleasure doing business.* | Pleasure doing business. Don't be a stranger.
+boss | guts | *You got guts,* | Fine. You got guts, I'll give you that. Twenty five percent more.
+boss | nah | *find somebody hungrier* | Nah. I'll find somebody hungrier.
+boss | crazy | *telling everybody you robbed me* | You're crazy. Okay. Sixty percent. But I'm telling everybody you robbed me.
+boss | final | *I'll go 20% more.* | I'll go twenty percent more. Final. Take it, or eat it.
+boss | out | *Get out of my sight.* | Get out of my sight.
+boss | gift | Here's $* for your trouble. We're good. | Here's a little something for your trouble. We're good.
+boss | map | * keeps its cash right here. | They keep their cash right here.
+boss | blocks | Keep your people off our blocks and we'll talk business. | =
+boss | over | This isn't over. | =
+boss | need | You want protection? You're going to need it. | =
+boss | rat | Rat. | You rat. I know it was you.
+boss | yours | Fine. It's yours. All of it. | =
+crane | start | - | The cauldrons are warm, my friends. Let us begin.
+crane | special | - | Behold! My finest acid!
+crane | raid | - | Intruders approach! Everyone, to your posts!
+crane | win | - | Another throne turned to dust. How delightful.
+crane | sel1 | - | Yes? What does the city ask of me?
+crane | sel2 | - | The old man is listening.
+kessler | start | - | Boots on the ground. This city is ours by morning.
+kessler | special | - | Frag out! Get down!
+kessler | raid | - | Contact! They're coming in. Hold the line!
+kessler | win | - | Target down. Territory secured.
+kessler | sel1 | - | Sergeant Kessler, standing by.
+kessler | sel2 | - | Ready. What's the mission?
+vasquez | start | - | New city, same old game. Let's go make some friends.
+vasquez | special | - | Here's something to keep you warm, pal.
+vasquez | raid | - | We got company. Let's be good hosts.
+vasquez | win | - | Nothing personal, friend. Just business.
+vasquez | sel1 | - | You called for me?
+vasquez | sel2 | - | Go ahead, friend. Talk to me.
+quill | start | - | I'm in. This whole city runs on bad passwords.
+quill | special | - | Say good night. Lights out!
+quill | raid | - | Somebody's at the door. Cameras show a lot of them.
+quill | win | - | System down. Everything they had is mine.
+quill | sel1 | - | Yeah, I'm online. What is it?
+quill | sel2 | - | Make it quick. I'm busy.
+otis | start | - | All right. Let's go break something.
+otis | special | - | Heads up! Drinks are on me!
+otis | raid | - | They came to us? Good. Saves me the walk.
+otis | win | - | That's one boss down. Who's next?
+otis | sel1 | - | What do you need smashed?
+otis | sel2 | - | I'm here. Point me at 'em.
+hale | start | - | I've reviewed the city, darling. I'll take all of it.
+hale | special | - | Do mind the car, darling.
+hale | raid | - | Uninvited guests. How terribly rude.
+hale | win | - | The acquisition is complete.
+hale | sel1 | - | Yes, darling? What is it?
+hale | sel2 | - | Do be brief. My time is expensive.
+captain | shake1 | Evening. You have a problem with the police. I can make it go away. Pay me, and my men go blind for a while. | =
+captain | shake2 | Nice street. Shame about all the sirens. Pay up, and nobody saw a thing. | =
+captain | shake3 | My men are tired. My men are bored. Give me a reason to send them home. | =
+captain | paid | *Smart. We were never here.* | Smart. We were never here.
+captain | refused | *Wrong answer. Take them.* | Wrong answer. Take them.
+captain | bribe | - | An envelope. Funny. I didn't see a thing. Neither did you.
+captain | beaten | - | You beat my men. Enjoy it. Next time, I bring more.
+captain | burn | - | You burned my house down. I am going to remember that.
+captain | back | - | The precinct is open again. Did you miss me?
+captain | heat | - | I know your name. I know your street. Keep it up, and I will know your door.
+captain | rival | - | Tonight we visit somebody else. Sleep well. You are next.
+captain | front | - | Nice little business you had here. It is mine now.
+captain | raid1 | - | This is the police. You're surrounded. You can walk out. Or we can carry you out. Your choice.
+captain | raid2 | - | Police. We have a warrant. Put your weapons down. Do it now.
+captain | raid3 | - | Every door. Every window. We are coming in. Get on the ground.
+captain | raid4 | - | You had your chance. Now you deal with me.
+crane | pick | - | Careful with that flask! It's only slightly explosive. Ha! Now, let's cook something beautiful.
+kessler | pick | - | Listen up. We move fast, we hit hard, and nobody gets left behind. Go!
+vasquez | pick | - | Easy, friend. In this city, everybody pays. Tonight, it's your turn.
+quill | pick | - | I'm already inside their cameras. Give me ten seconds, and this whole block goes dark.
+otis | pick | - | You brought a knife? That's cute. I brought a sledgehammer.
+hale | pick | - | I don't threaten people, darling. I buy the building they're standing in.
