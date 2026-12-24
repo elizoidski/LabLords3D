@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab Lords 3D</title>
+<meta name="description" content="Lab Lords 3D, a city strategy game, playable in the browser.">
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0e12; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; outline: none; }
+  #wait { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; padding: 24px; box-sizing: border-box; color: #dfe6ea; background: #0b0e12; font: 17px/1.5 system-ui, sans-serif; text-align: center; }
+  #wait h1 { margin: 0; color: #b6ff3c; font-size: 40px; letter-spacing: 1px; }
+  #wait p { margin: 0; max-width: 34em; }
+  #wait a { color: #b6ff3c; }
+  #bar { width: 280px; height: 6px; border-radius: 3px; background: #232a31; overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; background: #b6ff3c; }
+</style>
+</head>
+<body>
+<canvas id="glcanvas" tabindex="1"></canvas>
+<div id="wait">
+  <h1>Lab Lords 3D</h1>
+  <div id="bar"><i></i></div>
+  <p id="say">Loading the game...</p>
+  <p>Best on a computer with a mouse and keyboard.</p>
+</div>
+<script src="gl.js"></script>
+<script src="audio.js"></script>
+<script src="lablords.js"></script>
+<script>
+"use strict";
+(async function () {
+    const say = document.getElementById("say"), bar = document.querySelector("#bar i");
+    const fail = (why) => {
+        say.innerHTML = why + ' You can also <a href="https://github.com/elizoidski/LabLords3D/releases/latest">download the Windows version</a>.';
+        document.getElementById("wait").style.display = "flex";
+    };
+    if (!window.WebAssembly || !document.createElement("canvas").getContext("webgl2")) {
+        return fail("This browser can not run the game (it needs WebGL 2). Try a current Chrome, Edge or Firefox.");
+    }
+    canvas.addEventListener("webglcontextlost", () => fail("The graphics stopped working. Reload the page to go on from your last save."));
+    window.addEventListener("error", (e) => { if (e.error instanceof WebAssembly.RuntimeError) fail("The game stopped because of an error. Reload the page to go on from your last save."); });
+    try {
+        const r = await fetch("lablords.wasm?v=BUILD");
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        // (the real size, since the file arrives compressed)
+        const size = WASM_SIZE, parts = [], from = r.body.getReader();
+        let got = 0;
+        for (;;) {
+            const { done, value } = await from.read();
+            if (done) break;
+            parts.push(value);
+            got += value.length;
+            bar.style.width = Math.min(100, 100 * got / size) + "%";
+        }
+        say.textContent = "Starting...";
+        const wasm = URL.createObjectURL(new Blob(parts, { type: "application/wasm" }));
+        load(wasm);
+        // the first drawn frame takes over from this page
+        const gone = setInterval(() => {
+            if (wasm_memory) { clearInterval(gone); requestAnimationFrame(() => { document.getElementById("wait").style.display = "none"; URL.revokeObjectURL(wasm); }); }
+        }, 50);
+    } catch (e) {
+        console.error(e);
+        fail("The game could not be loaded. Check your connection and reload the page.");
+    }
+}());
+</script>
+</body>
+</html>

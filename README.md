@@ -42,7 +42,13 @@ original v9 code. The one rule change is how crew walk (below).
 - The whole world is in sight from the start: rival gangs, their buildings, land and turf, on the ground and on the map.
 - Every gang's crew walks straight through buildings and walls. Other rules, prices and AI are unchanged.
 
-## Play
+## Play in the browser
+**https://elizoidski.github.io/LabLords3D/** is the same game with nothing to download. It needs a computer with a mouse and
+keyboard and a current Chrome, Edge or Firefox. F5 or the pause menu saves, as in the Windows version, but the slot is kept by that browser on
+that computer: clearing the site's data deletes it, and it is separate from the Windows version's save. Alt+1..0 saves a crew
+group, because browsers keep Ctrl+number for their tabs.
+
+## Play on Windows
 Double-click `LabLords3D.exe` (Windows 10/11, no install). F11 toggles fullscreen. Save with F5 or from the pause menu, then press Continue in the main menu. There is one slot: each save replaces the last, and the game never saves by itself. The slot is the file `LabLords3D.save` next to the game.
 If Windows shows "Windows protected your PC", click More info, then Run anyway.
 
@@ -223,6 +229,10 @@ This repository includes the patched engine in `vendor/macroquad`. With Rust ins
 Cross-compile for Windows from Linux:
     rustup target add x86_64-pc-windows-gnu   # plus the mingw-w64 gcc package
     cargo build --release --target x86_64-pc-windows-gnu
+
+The browser version (once: `rustup target add wasm32-unknown-unknown`), written to `target/web`:
+
+    powershell -ExecutionPolicy Bypass -File web/build.ps1
 
 Source: `src/defs.rs` (data), `src/game.rs` (simulation, AI, economy, diplomacy), `src/v7.rs` (land, events,
 contracts, outposts, sabotage, crews, luxury), `src/ui7.rs` (v7 screens), `src/v8.rs` (market, arms, cinematics

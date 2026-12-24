@@ -3,6 +3,7 @@
 //! The recordings are 24 kHz mono WAVs in assets/voices, listed in voice_clips.rs.
 use super::*;
 use crate::voice_clips::CLIPS;
+#[cfg(not(target_arch = "wasm32"))]
 use macroquad::audio::stop_sound;
 
 /// How loud the voices are.
@@ -11,7 +12,7 @@ const VOLUME: f32 = 0.85;
 pub const LEADER_IDS: [&str; 6] = ["crane", "kessler", "vasquez", "quill", "otis", "hale"];
 
 struct Playing {
-    snd: Sound,
+    snd: Snd,
     /// when it ends (get_time)
     end: f64,
     /// a dialogue box's line, not a bark
@@ -65,7 +66,34 @@ fn by_id(id: &str) -> Option<usize> {
 }
 /// Seconds of sound in a recording (24 kHz, 16-bit, mono, 44-byte header).
 fn secs(i: usize) -> f64 {
-    CLIPS[i].3.len().saturating_sub(44) as f64 / 48000.0
+    let b = CLIPS[i].3;
+    let n = if WEB { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize } else { b.len() };
+    n.saturating_sub(44) as f64 / 48000.0
+}
+/// A recording that plays. In the browser the page plays it, one at a time.
+#[cfg(not(target_arch = "wasm32"))]
+type Snd = Sound;
+#[cfg(target_arch = "wasm32")]
+type Snd = ();
+#[cfg(not(target_arch = "wasm32"))]
+fn play(i: usize) -> Option<Snd> {
+    let snd = load(i)?;
+    play_sound(&snd, PlaySoundParams { looped: false, volume: VOLUME });
+    Some(snd)
+}
+#[cfg(target_arch = "wasm32")]
+fn play(i: usize) -> Option<Snd> {
+    let file = std::str::from_utf8(&CLIPS[i].3[4..]).ok()?.rsplit('/').next()?;
+    crate::web::voice(file, VOLUME);
+    Some(())
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn hush(s: &Snd) {
+    stop_sound(s);
+}
+#[cfg(target_arch = "wasm32")]
+fn hush(_: &Snd) {
+    crate::web::voice_stop();
 }
 /// The sound library stretches 24 kHz to 44.1 kHz by repeating samples, which sounds harsh, so do it properly here.
 fn to_44k(wav: &[u8]) -> Vec<u8> {
@@ -131,7 +159,7 @@ impl Voices {
     }
     pub fn stop(&mut self) {
         if let Some(p) = self.now.take() {
-            stop_sound(&p.snd);
+            hush(&p.snd);
         }
         self.queue.clear();
     }
@@ -143,10 +171,9 @@ impl Voices {
     }
     fn start(&mut self, clip: usize, talk: bool) {
         if let Some(p) = self.now.take() {
-            stop_sound(&p.snd);
+            hush(&p.snd);
         }
-        if let Some(snd) = load(clip) {
-            play_sound(&snd, PlaySoundParams { looped: false, volume: VOLUME });
+        if let Some(snd) = play(clip) {
             self.now = Some(Playing { snd, end: get_time() + secs(clip) + 0.15, talk, clip });
         }
     }
@@ -166,7 +193,7 @@ impl Voices {
             Some(i) => self.start(i, true),
             None => {
                 if let Some(p) = self.now.take_if(|p| p.talk) {
-                    stop_sound(&p.snd);
+                    hush(&p.snd);
                 }
             }
         }
@@ -204,8 +231,13 @@ impl Voices {
     /// Once a frame. `hidden`: a panel or cinematic covers the dialogue box for now.
     pub fn tick(&mut self, dt: f32, hidden: bool) {
         let t = get_time();
+        // a recording that is still on its way has not started its time
+        #[cfg(target_arch = "wasm32")]
+        if let Some(p) = self.now.as_mut().filter(|_| crate::web::voice_waiting()) {
+            p.end += dt as f64;
+        }
         if let Some(p) = self.now.take_if(|p| t >= p.end || (p.talk && !hidden && t - self.seen > 0.3)) {
-            stop_sound(&p.snd);
+            hush(&p.snd);
         }
         if self.now.is_none() && !self.queue.is_empty() {
             let i = self.queue.remove(0);

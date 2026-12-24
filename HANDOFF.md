@@ -26,8 +26,28 @@ Where this section and the older notes disagree, this section is right.
 - Tests for those: `LL_TAKEOVER=1` gets rid of every gang in every way (add `LL_SAVE=<file>` to start from a copy of a saved game), and
   `LL_IDLE=1` with `LL_SAVE=<file>` checks the menu and the load button.
 - `release.ps1` builds the exe for sharing, without folder names from the PC it was built on.
+- Publishing: the owner asked on 24 December that every finished update also goes to GitHub, https://github.com/elizoidski/LabLords3D
+  (public, called "Lab Lords 3D", with no "v3" in the name). Once an update is built and tested:
+  1. Build with `release.ps1`.
+  2. Copy the changed files from `src` and `assets`, and this file, into the `github-upload` folder (the git checkout, beside the v3
+     folder). Do not copy the whole folder: its README, `.gitignore`, font license and `vendor` differ on purpose.
+  3. Search the files to be pushed and the exe for saves, keys, private notes, personal email addresses, the Windows username and
+     folder paths. Stop if anything turns up.
+  4. Look at the live repository and latest release first, since the owner also edits them on the website. Commit with the GitHub
+     noreply address and push. Never force-push.
+  5. Make a new release with the next version number and the exe attached as `LabLords3D.exe`. Leave the older releases up.
 - Known: the police shakedown convoy cannot reach 19 far blocks on the map's edge, so no convoy comes there. A few walkers can stand in
   shallow water. Some trees stand in crop fields.
+- **Browser version** (24 December): https://elizoidski.github.io/LabLords3D/, the same source built for `wasm32-unknown-unknown`. `web/build.ps1`
+  writes the whole site to `target\web`. `src/web.rs` and `web/lablords.js` are the two halves of what only the browser needs: the save (the
+  browser's local storage, same format as the file), the voices (fetched one at a time from `voices/`, not built in), pointer and keys.
+  `web/gl.js` and `web/audio.js` come from miniquad and quad-snd: replace them when those crates change version.
+  - `WEB` (main.rs) is true there. No threads, files, environment variables or `Instant` in game code that runs there: it has none of them.
+  - In `voices.rs`, `CLIPS[i].3` is the recording on Windows, but only its size and path in the browser (see the macro in main.rs).
+  - To try it, serve `target\web` from any local web server (opening index.html as a file does not work).
+  - The site is the `gh-pages` branch, which holds only the built files. After every update, with `main` pushed, from the git checkout:
+    `web\build.ps1`, then `git worktree add target\pages gh-pages` (once), `robocopy target\web target\pages /MIR /XF .git`, scan it as in step 3
+    of Publishing, commit in `target\pages` and `git push origin gh-pages`. GitHub shows it a minute or two later.
 # Handoff notes (19 December 2026)
 
 Lab Lords v9 is the original 2D game. This folder is a copy of it with the drawing replaced by a 3D brick city. It is

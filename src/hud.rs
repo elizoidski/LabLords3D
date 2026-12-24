@@ -214,9 +214,15 @@ impl App {
             h.tex_for = biome();
             let (tx, rx) = channel();
             h.job = Some(rx);
-            std::thread::spawn(move || {
+            let paint = move || {
                 let _ = tx.send(paint_land(MAP_PX));
-            });
+            };
+            // (a browser page has only the one thread)
+            if WEB {
+                paint();
+            } else {
+                std::thread::spawn(paint);
+            }
         }
         let got = h.job.as_ref().and_then(|j| if self.ui.kit.still { j.recv().ok() } else { j.try_recv().ok() });
         if let Some(b) = got {
@@ -998,7 +1004,7 @@ impl App {
                 ("C", "Select all crew"),
                 (".", "Select idle crew"),
                 ("Double-click", "Select all of that type"),
-                ("Ctrl+1..0", "Save a control group"),
+                (if WEB { "Alt+1..0" } else { "Ctrl+1..0" }, "Save a control group"),
                 ("Shift+1..0", "Select group (twice = jump)"),
                 ("Right click", "Move, attack, set rally"),
                 ("Alt+right click", "Move without stopping to fight"),
@@ -1203,11 +1209,11 @@ impl App {
                 (false, self.ui.primary(Rect::new(ix, by, gw, 50.0), "START THE GAME", ACID))
             }
         };
-        if self.ui.button(Rect::new(ix + iw - 304.0, by, 147.0, 50.0), "Keyboard (F1)", true, rgba(ACID, 0.3)) || is_key_pressed(KeyCode::F1) {
+        if self.ui.button(Rect::new(ix + iw - 304.0, by, if WEB { 304.0 } else { 147.0 }, 50.0), "Keyboard (F1)", true, rgba(ACID, 0.3)) || is_key_pressed(KeyCode::F1) {
             self.help = !self.help;
             self.ui.pressed = false;
         }
-        if self.ui.button(Rect::new(ix + iw - 147.0, by, 147.0, 50.0), "Leave the game", true, rgba(BAD, 0.3)) {
+        if !WEB && self.ui.button(Rect::new(ix + iw - 147.0, by, 147.0, 50.0), "Leave the game", true, rgba(BAD, 0.3)) {
             macroquad::miniquad::window::quit();
         }
         let (s, col) = note.unwrap_or(("Leaders, gangs and cities are made up. No story: just you, the city and everyone in your way. Music is synthesized by the game.".into(), DIM));

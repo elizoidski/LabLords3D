@@ -244,7 +244,21 @@ fn unpack(b: &[u8]) -> Result<(Meta, Extra, Game), &'static str> {
     let all = (|| Some((Meta::get(&mut r)?, Extra::get(&mut r)?, <Game as Save>::get(&mut r)?)))();
     all.filter(|_| r.b.is_empty()).ok_or("The save file is damaged.")
 }
+/// In the browser the slot is kept by the browser, for this page only.
+#[cfg(target_arch = "wasm32")]
+fn write(b: &[u8]) -> std::io::Result<()> {
+    if web::save(b) { Ok(()) } else { Err(std::io::Error::other("the browser would not keep it.")) }
+}
+#[cfg(target_arch = "wasm32")]
+fn read() -> Option<Vec<u8>> {
+    web::saved()
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn read() -> Option<Vec<u8>> {
+    std::fs::read(path()).ok()
+}
 /// Write beside the old file first, so a crash or a full disk can not ruin the slot.
+#[cfg(not(target_arch = "wasm32"))]
 fn write(b: &[u8]) -> std::io::Result<()> {
     let p = path();
     let new = p.with_extension("save-new");
@@ -257,7 +271,7 @@ fn write(b: &[u8]) -> std::io::Result<()> {
 }
 /// The saved game for the menu: nothing there, what it is, or what is wrong with it.
 pub fn peek() -> Option<Result<Meta, &'static str>> {
-    let b = std::fs::read(path()).ok()?;
+    let b = read()?;
     Some(open(&b).and_then(|mut r| Meta::get(&mut r).ok_or("The save file is damaged.")))
 }
 
@@ -294,7 +308,7 @@ impl App {
     }
     /// Go on with the saved game.
     pub fn load_game(&mut self) -> Result<(), &'static str> {
-        let b = std::fs::read(path()).map_err(|_| "The save file could not be opened.")?;
+        let b = read().ok_or("The save file could not be opened.")?;
         let (m, x, mut g) = unpack(&b)?;
         set_leader(m.leader);
         set_biome(m.biome);

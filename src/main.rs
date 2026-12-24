@@ -33,9 +33,31 @@ mod trailer;
 mod ui7;
 mod ui8;
 mod ui9;
+/// In the browser the recordings stay beside the page and are fetched when spoken. What stands in for one here is its
+/// size (4 bytes) and its path, so the list in voice_clips.rs is the same for both. (Everything below this in the file
+/// gets this macro too, so real files are built in with `core::include_bytes!`.)
+#[cfg(target_arch = "wasm32")]
+macro_rules! include_bytes {
+    ($p:literal) => {{
+        const P: &[u8] = $p.as_bytes();
+        const N: [u8; 4] = (core::include_bytes!($p).len() as u32).to_le_bytes();
+        const B: [u8; 4 + P.len()] = {
+            let mut b = [0; 4 + P.len()];
+            let mut i = 0;
+            while i < b.len() {
+                b[i] = if i < 4 { N[i] } else { P[i - 4] };
+                i += 1;
+            }
+            b
+        };
+        &B
+    }};
+}
 mod voice_clips;
 mod voices;
 mod weather;
+#[cfg(target_arch = "wasm32")]
+mod web;
 mod world3d;
 
 use defs::*;
@@ -71,10 +93,17 @@ fn cursor_near_window() -> bool {
         GetCursorPos(&mut p) != 0 && ScreenToClient(h, &mut p) != 0 && GetClientRect(h, &mut r) != 0 && p.0 >= -PAST && p.1 >= -PAST && p.0 <= r.2 + PAST && p.1 <= r.3 + PAST
     }
 }
-#[cfg(not(windows))]
+#[cfg(target_arch = "wasm32")]
+fn cursor_near_window() -> bool {
+    web::pointer_in()
+}
+#[cfg(not(any(windows, target_arch = "wasm32")))]
 fn cursor_near_window() -> bool {
     true
 }
+
+/// The browser version? It has no window to close, and the browser keeps Ctrl+number for its tabs.
+const WEB: bool = cfg!(target_arch = "wasm32");
 
 const TOP_H: f32 = 56.0;
 const SIDE_W: f32 = 300.0;
@@ -749,7 +778,7 @@ impl App {
             if !is_key_pressed(*k) {
                 continue;
             }
-            if ctrl {
+            if ctrl || (WEB && (is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt))) {
                 let g = self.g.as_ref().unwrap();
                 self.groups[i] = self.sel.iter().copied().filter(|id| g.get(*id).map(|e| !e.is_b()).unwrap_or(false)).collect();
                 let n = self.groups[i].len();
@@ -1478,6 +1507,12 @@ impl App {
     fn frame(&mut self) {
         let dt = get_frame_time().min(0.05);
         self.t += dt;
+        #[cfg(target_arch = "wasm32")]
+        {
+            // (Esc leaves full screen in a browser without asking us)
+            self.hud.fs = web::full_screen();
+            web::playing(self.state == State::Play && self.g.as_ref().is_some_and(|g| g.over == 0 && self.hud.saved != Some(g.t)));
+        }
         self.ui.mouse = mouse_position().into();
         self.ui.pressed = is_mouse_button_pressed(MouseButton::Left);
         if is_key_pressed(KeyCode::F11) || (is_key_pressed(KeyCode::Enter) && is_key_down(KeyCode::LeftAlt)) {
@@ -1611,14 +1646,16 @@ fn conf() -> Conf {
         window_resizable: true,
         high_dpi: false,
         sample_count: 4,
+        // (WebGL 1 has no smooth edges for the off-screen picture in post.rs)
+        platform: miniquad::conf::Platform { webgl_version: miniquad::conf::WebGLVersion::WebGL2, ..Default::default() },
         ..Default::default()
     }
 }
 
 #[macroquad::main(conf)]
 async fn main() {
-    let title = load_ttf_font_from_bytes(include_bytes!("../assets/Bungee.ttf")).expect("font");
-    let body = load_ttf_font_from_bytes(include_bytes!("../assets/Barlow.ttf")).expect("font");
+    let title = load_ttf_font_from_bytes(core::include_bytes!("../assets/Bungee.ttf")).expect("font");
+    let body = load_ttf_font_from_bytes(core::include_bytes!("../assets/Barlow.ttf")).expect("font");
     // bake every glyph size up front so the glyph atlas never has to grow mid-game
     // (growing it mid-frame can leave text drawn as black boxes)
     let chars: Vec<char> = (32u8..127).map(|b| b as char).collect();

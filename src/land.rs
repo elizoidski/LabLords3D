@@ -39,6 +39,11 @@ fn some(v: &[u32], r: f32) -> Color {
 fn fill<V: Send + Clone>(n: usize, zero: V, f: impl Fn(usize) -> V + Sync) -> Vec<V> {
     let mut v = vec![zero; n];
     let per = n / 8 + 1;
+    if crate::WEB {
+        // a browser page has only the one thread
+        v.iter_mut().enumerate().for_each(|(i, o)| *o = f(i));
+        return v;
+    }
     std::thread::scope(|s| {
         for (k, ch) in v.chunks_mut(per).enumerate() {
             let f = &f;

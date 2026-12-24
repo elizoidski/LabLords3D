@@ -1,3 +1,7 @@
 [target.x86_64-pc-windows-gnu]
 # 16 MB main-thread stack (Windows defaults to 1-2 MB)
 rustflags = ["-C", "link-arg=-Wl,--stack,16777216"]
+
+[target.wasm32-unknown-unknown]
+# the same for the browser version, which has 1 MB otherwise. The page brings the functions quad-snd leaves open (audio.js)
+rustflags = ["-C", "link-arg=-zstack-size=16777216", "-C", "link-arg=--allow-undefined"]

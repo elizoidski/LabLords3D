@@ -30,7 +30,7 @@ pub const TIPS: [(&str, &str); 16] = [
     ("land", "Land mode: click a block touching yours to buy it. Gold blocks are rich: labs there earn more."),
     ("panel", "Empire panel: number keys switch tabs. Esc or G closes it."),
     ("mixer", "Mixing lab: [ and ] change what it mixes. Invent your own in Empire > Mix Lab."),
-    ("idle", "Press . to grab your idle crew, or Ctrl+1..0 to save a group and Shift+1..0 to recall it."),
+    ("idle", if WEB { "Press . to grab your idle crew, or Alt+1..0 to save a group and Shift+1..0 to recall it." } else { "Press . to grab your idle crew, or Ctrl+1..0 to save a group and Shift+1..0 to recall it." }),
     ("cam", "H jumps home, F centers on what you picked, Space finds your boss. Wheel or Z/X to zoom."),
     ("deal", "Got stock piling up? Empire > Deals turns it into cash. Haggle with the boss for more."),
     ("dirty", "Dirty money needs washing: buy a front (Empire > Fronts) so you can spend it."),
