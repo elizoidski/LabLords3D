@@ -1,4 +1,4 @@
-# LabLords 3D
+# Lab Lords 3D
 
 A real-time, top-down base-building strategy game written in Rust (macroquad).
 Pick one of six leaders, run one crime empire built on 38 drug labs across five tiers plus weapon factories,
