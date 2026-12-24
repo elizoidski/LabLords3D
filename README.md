@@ -1,4 +1,4 @@
-# Lab Lords
+# LabLords 3D
 
 A real-time, top-down base-building strategy game written in Rust (macroquad).
 Pick one of six leaders, run one crime empire built on 38 drug labs across five tiers plus weapon factories,
@@ -43,7 +43,7 @@ original v9 code. The one rule change is how crew walk (below).
 - Every gang's crew walks straight through buildings and walls. Other rules, prices and AI are unchanged.
 
 ## Play
-Double-click `LabLords3D-v3.exe` (Windows 10/11, no install). F11 toggles fullscreen. Save with F5 or from the pause menu, then press Continue in the main menu. There is one slot: each save replaces the last, and the game never saves by itself. The slot is the file `LabLords3D.save` next to the game.
+Double-click `LabLords3D.exe` (Windows 10/11, no install). F11 toggles fullscreen. Save with F5 or from the pause menu, then press Continue in the main menu. There is one slot: each save replaces the last, and the game never saves by itself. The slot is the file `LabLords3D.save` next to the game.
 If Windows shows "Windows protected your PC", click More info, then Run anyway.
 
 ## Controls (press F1 in game for the full list)
