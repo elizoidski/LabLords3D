@@ -1619,7 +1619,7 @@ pub fn draw(m: &mut M, g: &Game, wr: Rect, t: f32, lod: u8) {
         m.drape = false;
         let bob = if n.moving { 0.0 } else { (t * 2.1 + i as f32).sin().max(0.0) * 0.4 };
         let q = scl(&yaw(&at(n.x, n.y, 2.0 + h + bob), n.ang), 0.6);
-        let step = if n.moving { n.walk.sin() * 0.62 } else { 0.0 };
+        let step = Step::new(n.walk, if n.moving { 0.62 } else { 0.0 });
         let wave = if n.emote.0 == 5 && n.emote.1 > 0.0 { Some((t * 9.0).sin()) } else { None };
         person(m, &q, &n.look, step, wave, rain && hsh(i as i32, 5, 4) < 0.7, lod);
         m.alpha = 1.0;
@@ -1628,7 +1628,9 @@ pub fn draw(m: &mut M, g: &Game, wr: Rect, t: f32, lod: u8) {
 }
 
 /// One dressed-up person with their feet at `t`, facing +x.
-pub fn person(m: &mut M, t: &T, k: &Look, step: f32, wave: Option<f32>, brolly: bool, lod: u8) {
+pub fn person(m: &mut M, t: &T, k: &Look, step: impl Into<Step>, wave: Option<f32>, brolly: bool, lod: u8) {
+    let walk = step.into();
+    let step = walk.s;
     if lod == 0 {
         // far away: four bricks and a hat
         m.b(t, 0.0, 0.0, 0.0, 5.8, 11.0, 13.0, k.pants);
@@ -1642,10 +1644,11 @@ pub fn person(m: &mut M, t: &T, k: &Look, step: f32, wave: Option<f32>, brolly: 
     }
     let left = match wave {
         Some(w) => 2.6 + w * 0.35,
-        None => -step * 0.8,
+        None => step * 0.8,
     };
-    let right = if brolly { 2.2 } else if matches!(k.prop, 6 | 10) { 0.7 } else { step * 0.8 };
-    let (rh, lh) = figure(m, t, &Body { shirt: k.shirt, pants: k.pants, skin: k.skin, sleeve: darken(k.shirt, 0.06), shoe: k.shoe }, &Pose { walk: step, right, left });
+    let right = if brolly { 2.2 } else if matches!(k.prop, 6 | 10) { 0.7 } else { -step * 0.8 };
+    let (rh, lh, t) = figure(m, t, &Body { shirt: k.shirt, pants: k.pants, skin: k.skin, sleeve: darken(k.shirt, 0.06), shoe: k.shoe }, &Pose { walk, right, left, ..Default::default() });
+    let t = &t;
     let w = c(0xf2efe6);
     match k.prop {
         1 => {

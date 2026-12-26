@@ -191,12 +191,16 @@ impl M {
     pub fn paint(&self, p: Vec3, col: Color, n: Vec3) -> [u8; 4] {
         self.color(col, &self.lit(p), Self::shade(n), self.fog_at(p.x, p.z), false)
     }
+    #[cfg_attr(feature = "clip", track_caller)]
     fn put(&mut self, p: [Vec3; 4], uv: [Vec2; 4], col: [u8; 4]) {
+        #[cfg(feature = "clip")]
+        crate::clip::note(p, col);
         let out = if col[3] < 255 { &mut self.a } else { &mut self.v };
         for i in 0..4 {
             out.push(Vertex { position: p[i], uv: uv[i], color: col, normal: Vec4::ZERO });
         }
     }
+    #[cfg_attr(feature = "clip", track_caller)]
     fn face(&mut self, p: [Vec3; 4], n: Vec3, col: Color, l: &[f32; 3], fog: f32, mat: Mat) {
         let mid = (p[0] + p[2]) * 0.5;
         if !toward(self.eye, n, mid) {
@@ -212,6 +216,7 @@ impl M {
         self.put(p, uv, c);
     }
     /// A box centred on (x, y) standing on height h.
+    #[cfg_attr(feature = "clip", track_caller)]
     pub fn part(&mut self, t: &T, x: f32, y: f32, h: f32, sx: f32, sy: f32, sh: f32, col: Color, mat: Mat) {
         let c = t.transform_point3(vec3(x, h + sh / 2.0, y));
         let fog = self.fog_at(c.x, c.z);
@@ -231,18 +236,22 @@ impl M {
         }
     }
     /// Smooth plastic box.
+    #[cfg_attr(feature = "clip", track_caller)]
     pub fn b(&mut self, t: &T, x: f32, y: f32, h: f32, sx: f32, sy: f32, sh: f32, col: Color) {
         self.part(t, x, y, h, sx, sy, sh, col, Mat::Plain);
     }
     /// Box with studs on top.
+    #[cfg_attr(feature = "clip", track_caller)]
     pub fn s(&mut self, t: &T, x: f32, y: f32, h: f32, sx: f32, sy: f32, sh: f32, col: Color) {
         self.part(t, x, y, h, sx, sy, sh, col, Mat::Studs);
     }
     /// Glowing box (neon, lamps, lit windows).
+    #[cfg_attr(feature = "clip", track_caller)]
     pub fn e(&mut self, t: &T, x: f32, y: f32, h: f32, sx: f32, sy: f32, sh: f32, col: Color) {
         self.part(t, x, y, h, sx, sy, sh, col, Mat::Glow);
     }
     /// Upright cylinder (or cone, with a smaller top radius).
+    #[cfg_attr(feature = "clip", track_caller)]
     pub fn cone(&mut self, t: &T, x: f32, y: f32, h: f32, r0: f32, r1: f32, sh: f32, col: Color, mat: Mat) {
         let c = t.transform_point3(vec3(x, h + sh / 2.0, y));
         let fog = self.fog_at(c.x, c.z);
@@ -267,10 +276,12 @@ impl M {
             }
         }
     }
+    #[cfg_attr(feature = "clip", track_caller)]
     pub fn cyl(&mut self, t: &T, x: f32, y: f32, h: f32, r: f32, sh: f32, col: Color) {
         self.cone(t, x, y, h, r, r, sh, col, Mat::Plain);
     }
     /// Low-poly ball centred at height h.
+    #[cfg_attr(feature = "clip", track_caller)]
     pub fn ball(&mut self, t: &T, x: f32, y: f32, h: f32, r: f32, col: Color, mat: Mat) {
         let c = t.transform_point3(vec3(x, h, y));
         let fog = self.fog_at(c.x, c.z);
@@ -295,6 +306,7 @@ impl M {
         }
     }
     /// Gable roof with the ridge running along x.
+    #[cfg_attr(feature = "clip", track_caller)]
     pub fn gable(&mut self, t: &T, x: f32, y: f32, h: f32, sx: f32, sy: f32, sh: f32, col: Color, end: Color) {
         let p = |dx: f32, dy: f32, hh: f32| t.transform_point3(vec3(x + dx * sx / 2.0, h + hh, y + dy * sy / 2.0));
         let c = p(0.0, 0.0, sh / 2.0);
@@ -311,6 +323,7 @@ impl M {
         self.face([a, p(-1.0, 1.0, 0.0), p(-1.0, -1.0, 0.0), p(-1.0, -1.0, 0.0)], nn(-Vec3::X), end, &l, fog, Mat::Plain);
     }
     /// A bar between two points in the local frame.
+    #[cfg_attr(feature = "clip", track_caller)]
     pub fn bar(&mut self, t: &T, a: (f32, f32, f32), b: (f32, f32, f32), w: f32, col: Color, mat: Mat) {
         let (p, q) = (vec3(a.0, a.2, a.1), vec3(b.0, b.2, b.1));
         let d = q - p;
@@ -326,6 +339,7 @@ impl M {
     // ----- flat things on the ground -----
 
     /// Ground slab from (x, y), lit per corner so light pools look smooth.
+    #[cfg_attr(feature = "clip", track_caller)]
     pub fn ground(&mut self, x: f32, y: f32, w: f32, d: f32, h: f32, col: Color, studs: bool, step: f32) {
         let (nx, ny) = ((w / step).ceil().max(1.0) as usize, (d / step).ceil().max(1.0) as usize);
         let (dx, dy) = (w / nx as f32, d / ny as f32);
@@ -346,6 +360,8 @@ impl M {
         for j in 0..ny {
             for i in 0..nx {
                 let (x0, y0) = (x + i as f32 * dx, y + j as f32 * dy);
+                #[cfg(feature = "clip")]
+                crate::clip::note([(0.0, 0.0), (dx, 0.0), (dx, dy), (0.0, dy)].map(|o| vec3(x0 + o.0, h, y0 + o.1)), grid[j][i]);
                 let out = if col.a < 1.0 { &mut self.a } else { &mut self.v };
                 for (u, v) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
                     let p = vec3(x0 + u as f32 * dx, h, y0 + v as f32 * dy);
@@ -560,7 +576,7 @@ pub fn tree(m: &mut M, x: f32, y: f32, r: f32, seed: f32) {
             m.b(&t, 0.0, 0.0, 0.0, r * 0.45, r * 0.45, r * 1.5, c(0x6b4a30));
             m.s(&t, 0.0, 0.0, r * 1.2, r * 1.9, r * 1.9, r * 1.1, c(0x2c6e38));
             m.s(&t, r * 0.12, -r * 0.1, r * 2.3, r * 1.35, r * 1.35, r * 0.8, c(0x358243));
-            m.s(&t, -r * 0.45, r * 0.5, r * 1.6, r * 0.9, r * 0.9, r * 0.9, c(0x3d914c));
+            m.s(&t, -r * 0.45, r * 0.55, r * 1.6, r * 0.9, r * 0.9, r * 0.9, c(0x3d914c));
         }
     }
 }
@@ -604,10 +620,11 @@ pub fn car_s(m: &mut M, x: f32, y: f32, h: f32, a: f32, col: Color, lights: bool
     }
 }
 
+#[cfg_attr(feature = "clip", track_caller)]
 pub fn crate_box(m: &mut M, t: &T, x: f32, y: f32, h: f32, s: f32, col: Color) {
     m.b(t, x, y, h, s, s, s, col);
     let e = darken(col, 0.25);
-    m.b(t, x, y, h + s * 0.82, s * 1.06, s * 1.06, s * 0.18, e);
+    m.b(t, x, y, h + s * 0.82, s * 1.06, s * 1.06, s * 0.21, e);
     m.b(t, x, y, h, s * 1.06, s * 1.06, s * 0.16, e);
 }
 
@@ -629,28 +646,60 @@ pub struct Body {
     pub sleeve: Color,
     pub shoe: Color,
 }
+/// Where someone is in their stride: how far the right leg is forward, and how fast it is getting there (that one
+/// bends its knee). A plain number does for people who hardly move.
+#[derive(Clone, Copy, Default)]
+pub struct Step {
+    pub s: f32,
+    pub c: f32,
+}
+impl Step {
+    pub fn new(phase: f32, size: f32) -> Step {
+        Step { s: phase.sin() * size, c: phase.cos() * size }
+    }
+}
+impl From<f32> for Step {
+    fn from(s: f32) -> Step {
+        Step { s, c: 0.0 }
+    }
+}
 /// Arm angles: 0 hangs down, about 1.57 points straight ahead.
+#[derive(Clone, Copy, Default)]
 pub struct Pose {
-    pub walk: f32,
+    pub walk: Step,
     pub right: f32,
     pub left: f32,
+    /// upper body: leaning forward, and turned at the waist
+    pub lean: f32,
+    pub twist: f32,
 }
 
-/// A six-part toy figure facing +x, feet at height 0. Returns the frames of the right and left hands.
-pub fn figure(m: &mut M, t: &T, b: &Body, p: &Pose) -> (T, T) {
-    let sw = p.walk * 0.75;
-    for (s, a) in [(1.0, sw), (-1.0, -sw)] {
-        let hip = pitch(&mv(t, 0.0, s * 3.1, 13.0), a);
-        m.b(&hip, 0.0, 0.0, -13.0, 5.8, 5.8, 13.0, b.pants);
-        m.b(&hip, 0.6, 0.0, -13.0, 7.0, 5.9, 2.4, b.shoe);
+/// A toy figure facing +x, feet at height 0, with knees, elbows and a waist. Returns the frames of the right and left
+/// hands, and of the upper body: whatever is worn above the belt goes in that one, at the heights it has standing up.
+pub fn figure(m: &mut M, t: &T, b: &Body, p: &Pose) -> (T, T, T) {
+    let sw = p.walk.s * 0.75;
+    // the hips sink as the legs spread, so the foot on the ground stays on the ground
+    let hips = 13.0 * sw.cos();
+    for (s, a, up) in [(1.0, sw, p.walk.c), (-1.0, -sw, -p.walk.c)] {
+        let bend = up.max(0.0) * 1.0;
+        let hip = pitch(&mv(t, 0.0, s * 3.1, hips), a + bend * 0.5);
+        m.b(&hip, 0.0, 0.0, -6.8, 5.8, 5.8, 6.8, b.pants);
+        let knee = pitch(&mv(&hip, 0.0, 0.0, -6.5), -bend);
+        m.b(&knee, 0.0, 0.0, -6.5, 5.6, 5.6, 6.7, b.pants);
+        m.b(&knee, 0.5, 0.0, -6.5, 7.2, 6.2, 2.4, b.shoe);
     }
+    // the shoulders turn against the hips
+    let t = &mv(&pitch(&yaw(&mv(t, 0.0, 0.0, hips), p.twist + p.walk.s * 0.16), -p.lean), 0.0, 0.0, -13.0);
     m.b(t, 0.0, 0.0, 13.0, 6.2, 12.4, 13.0, b.shirt);
     let mut hands = [*t, *t];
     for (i, (s, a)) in [(1.0, p.right), (-1.0, p.left)].iter().enumerate() {
         let sh = pitch(&mv(t, 0.0, s * 9.0, 25.0), *a);
-        m.b(&sh, 0.0, 0.0, -7.0, 5.4, 5.2, 8.0, b.sleeve);
-        m.b(&sh, 0.0, 0.0, -12.0, 5.2, 5.0, 5.0, b.skin);
-        hands[i] = mv(&sh, 0.0, 0.0, -12.0);
+        m.b(&sh, 0.0, 0.0, -6.8, 5.4, 5.2, 7.8, b.sleeve);
+        // an arm that points at something is straight, one that swings is not
+        let bend = (0.12 + p.walk.s.abs().max(p.walk.c.abs()) * 0.75) * (1.0 - a / 1.1).clamp(0.0, 1.0);
+        let elbow = pitch(&mv(&sh, 0.0, 0.0, -6.4), bend);
+        m.b(&elbow, 0.0, 0.0, -5.6, 5.2, 5.0, 5.8, b.skin);
+        hands[i] = mv(&elbow, 0.0, 0.0, -5.6);
     }
     // head with a simple face
     m.b(t, 0.0, 0.0, 26.0, 4.0, 4.0, 1.4, darken(b.skin, 0.12));
@@ -663,7 +712,7 @@ pub fn figure(m: &mut M, t: &T, b: &Body, p: &Pose) -> (T, T) {
         m.b(t, 4.5, s * 1.9, 28.9, 1.0, 1.4, 0.8, ink);
     }
     m.b(t, 4.7, 0.0, 28.5, 1.0, 3.0, 0.8, ink);
-    (hands[0], hands[1])
+    (hands[0], hands[1], *t)
 }
 
 /// Gun held in a hand frame (the hand's "down" is the way the arm points).
@@ -681,18 +730,79 @@ fn hammer(m: &mut M, hand: &T, len: f32, head: f32) {
 
 pub const SKINS: [u32; 4] = [0xe8bd94, 0xc99a74, 0x8d5a3b, 0xf1d0b0];
 
+/// How far a blow is: (0 to 1 raised, 0 to 1 landed).
+fn blow(lk: &UnitLook) -> (f32, f32) {
+    let ease = |p: f32| p * p * (3.0 - 2.0 * p);
+    let p = 1.0 - (lk.swing / 0.25).clamp(0.0, 1.0);
+    (ease((p / 0.28).min(1.0)), ease(((p - 0.28) / 0.6).clamp(0.0, 1.0)))
+}
 /// Melee arm: raised over the head, then slammed down.
 fn swing_arm(lk: &UnitLook, step: f32) -> f32 {
-    if lk.swing > 0.0 { 2.9 - (1.0 - lk.swing / 0.25) * 2.2 } else { 0.5 + step * 0.25 }
+    let rest = 0.5 - step * 0.3;
+    if lk.swing > 0.0 {
+        let (up, down) = blow(lk);
+        rest + (2.9 - rest) * up - down * 2.3
+    } else {
+        rest
+    }
+}
+/// What the upper body does in a fight and on the move: (lean, twist).
+fn effort(lk: &UnitLook) -> (f32, f32) {
+    let run = 0.13 * lk.run;
+    if lk.swing > 0.0 {
+        // wind up, then put the shoulder into it
+        let (up, k) = blow(lk);
+        (run - 0.12 * up + 0.42 * k, 0.45 * up - 0.85 * k)
+    } else {
+        // a shot kicks, a hit knocks back
+        (run - 1.1 * lk.flash.min(0.1) - 1.6 * lk.hurt.max(0.0), lk.look)
+    }
+}
+
+// what people do when they have nothing to do
+pub const STRETCH: u8 = 1;
+pub const PHONE: u8 = 2;
+pub const DANCE: u8 = 3;
+pub const WAVE: u8 = 4;
+pub const CHEER: u8 = 5;
+/// knocked out
+pub const LIMP: u8 = 6;
+/// Put a pose into one of these, `k` 0 to 1 of the way through. Returns how high they hop.
+pub fn act(p: &mut Pose, (what, k): (u8, f32), time: f32) -> f32 {
+    if what == 0 {
+        return 0.0;
+    }
+    // ease in and out
+    let e = if what == LIMP { 1.0 } else { (k.min(1.0 - k) * 6.0).clamp(0.0, 1.0) };
+    let e = e * e * (3.0 - 2.0 * e);
+    let (beat, side) = ((time * 7.0).sin(), (time * 3.5).sin());
+    let (right, left, lean, twist, hop) = match what {
+        STRETCH => (2.95, 2.95, -0.16, 0.12 * side, 0.0),
+        PHONE => (0.2, 1.35, 0.1, -0.15, 0.0),
+        DANCE => (1.5 + 0.9 * beat, 1.5 - 0.9 * beat, 0.06 * beat, 0.5 * side, 1.6 * beat.abs()),
+        WAVE => (0.1, 2.7 + 0.3 * beat, 0.0, 0.1, 0.0),
+        CHEER => (2.7 + 0.3 * beat, 2.7 - 0.3 * beat, -0.08, 0.15 * side, 5.0 * (time * 7.0).sin().max(0.0)),
+        _ => (2.3, 1.9, -0.1, 0.2, 0.0),
+    };
+    let to = |v: &mut f32, w: f32| *v += (w - *v) * e;
+    to(&mut p.right, right);
+    to(&mut p.left, left);
+    to(&mut p.lean, lean);
+    to(&mut p.twist, twist);
+    if what == DANCE {
+        p.walk = Step { s: 0.22 * side * e, c: 0.0 };
+    }
+    hop * e
 }
 
 /// Any crew member or leader standing at `t` (already placed and turned).
 pub fn unit(m: &mut M, t: &T, ut: UT, f: usize, lk: &UnitLook, time: f32, id: u32) {
     let fc = FAC[f].c;
     let fd = FAC[f].d;
-    let step = (lk.walk * 0.22).sin() * lk.run;
+    let stride = Step::new(lk.walk * 0.22, lk.run);
+    let step = stride.s;
     if ut == UT::Chem {
-        leader_fig(m, t, leader(), step, lk, time, None);
+        leader_fig(m, t, leader(), stride, lk, time, None);
         return;
     }
     let k = ut.d().r / 10.0;
@@ -702,6 +812,9 @@ pub fn unit(m: &mut M, t: &T, ut: UT, f: usize, lk: &UnitLook, time: f32, id: u3
     let black = c(0x1b1b1f);
     let jean = [c(0x2b3550), c(0x33343a), c(0x4a3f33)][(id % 3) as usize];
     let aim = if lk.flash > 0.0 { 1.75 } else { 1.5 };
+    // a gun hangs low until there is someone to point it at
+    let aim = 0.35 - step * 0.35 + (aim - 0.35 + step * 0.35) * lk.alert.clamp(0.0, 1.0);
+    let (lean, twist) = effort(lk);
     let mut b = Body { shirt: lighten(fd, 0.08), pants: jean, skin, sleeve: fd, shoe: black };
     match ut {
         UT::Biker => {
@@ -711,6 +824,10 @@ pub fn unit(m: &mut M, t: &T, ut: UT, f: usize, lk: &UnitLook, time: f32, id: u3
                 let w = roll(&mv(t, wx, 0.0, 6.5), std::f32::consts::FRAC_PI_2);
                 m.cyl(&w, 0.0, 0.0, -2.0, 6.8, 4.0, c(0x121315));
                 m.cyl(&w, 0.0, 0.0, -2.3, 3.0, 4.6, c(0x9aa1a8));
+                // spokes, so you can see it roll
+                let w = pitch(&mv(t, wx, 0.0, 6.5), -lk.walk / 6.8);
+                m.b(&w, 0.0, 0.0, -4.9, 1.2, 4.9, 9.8, c(0x7c838a));
+                m.b(&w, 0.0, 0.0, -0.6, 9.8, 4.9, 1.2, c(0x7c838a));
             }
             m.b(t, 0.0, 0.0, 6.0, 20.0, 5.0, 6.0, dk);
             m.b(t, 4.0, 0.0, 11.0, 12.0, 6.0, 5.0, fc);
@@ -728,7 +845,7 @@ pub fn unit(m: &mut M, t: &T, ut: UT, f: usize, lk: &UnitLook, time: f32, id: u3
                 let hip = pitch(&mv(&r, 0.0, s * 4.4, 13.0), 1.0);
                 m.b(&hip, 0.0, 0.0, -11.0, 5.0, 5.0, 11.0, b.pants);
             }
-            let up = mv(&r, 0.0, 0.0, -1.0);
+            let up = mv(&pitch(&mv(&r, 0.0, 0.0, 12.0), -0.12 - 0.2 * lk.run - (lean - 0.13 * lk.run) * 0.6), 0.0, 0.0, -13.0);
             m.b(&up, 0.0, 0.0, 12.0, 6.2, 12.0, 13.0, b.shirt);
             m.b(&up, -3.3, 0.0, 15.0, 0.6, 8.0, 7.0, fc);
             let swing = if lk.swing > 0.0 { swing_arm(lk, 0.0) } else { 1.25 };
@@ -749,7 +866,10 @@ pub fn unit(m: &mut M, t: &T, ut: UT, f: usize, lk: &UnitLook, time: f32, id: u3
             b.shirt = fd;
             b.pants = c(0x2c2f35);
             let a = if lk.swing > 0.0 { swing_arm(lk, 0.0) } else { 1.0 };
-            let (r, _) = figure(m, t, &b, &Pose { walk: step, right: a, left: -step * 0.6 });
+            let mut p = Pose { walk: stride, right: a, left: step * 0.6, lean, twist };
+            let hop = act(&mut p, lk.act, time);
+            let (r, _, t) = figure(m, &mv(t, 0.0, 0.0, hop), &b, &p);
+            let t = &t;
             m.b(t, 0.0, 0.0, 14.5, 8.4, 13.0, 10.5, c(0x3a3f47));
             m.b(t, 4.4, 0.0, 17.0, 0.6, 8.0, 5.0, fc);
             m.b(t, -4.4, 0.0, 17.0, 0.6, 8.0, 5.0, fc);
@@ -781,13 +901,19 @@ pub fn unit(m: &mut M, t: &T, ut: UT, f: usize, lk: &UnitLook, time: f32, id: u3
                 _ => {}
             }
             let (ra, la) = match ut {
-                UT::Shooter | UT::Cop | UT::Spy => (aim, -step * 0.8),
-                UT::Sniper | UT::Swat => (aim, aim - 0.1),
-                UT::Firebug => (if lk.swing > 0.0 || lk.flash > 0.0 { 2.8 } else { 1.1 }, -step * 0.8),
-                UT::Thug => (swing_arm(lk, step), -step * 0.8),
-                _ => (0.8 + step * 0.3, -step * 0.8),
+                UT::Shooter | UT::Cop | UT::Spy => (aim, step * 0.8),
+                UT::Sniper | UT::Swat => (aim, (aim - 0.1).max(0.3)),
+                UT::Firebug => (if lk.swing > 0.0 || lk.flash > 0.0 { 2.8 } else { 1.1 }, step * 0.8),
+                UT::Thug => (swing_arm(lk, step), step * 0.8),
+                _ => (0.8 - step * 0.3, step * 0.8),
             };
-            let (r, l) = figure(m, t, &b, &Pose { walk: step, right: ra, left: la });
+            let mut p = Pose { walk: stride, right: ra, left: la, lean, twist };
+            let hop = act(&mut p, lk.act, time);
+            let (r, l, t) = figure(m, &mv(t, 0.0, 0.0, hop), &b, &p);
+            let t = &t;
+            if lk.act.0 == PHONE {
+                m.e(&l, 1.2, 0.0, -3.0, 1.0, 2.6, 4.4, c(0x9fe0ff));
+            }
             // gang colours: a band across the chest and back
             m.b(t, 0.0, 0.0, 15.0, 6.6, 12.7, 2.2, fc);
             let blk = c(0x15171a);
@@ -877,7 +1003,8 @@ pub fn unit(m: &mut M, t: &T, ut: UT, f: usize, lk: &UnitLook, time: f32, id: u3
 }
 
 /// One of the six playable leaders. `raise` overrides the weapon arm (0 down .. 1 aimed, below 0 = overhead).
-pub fn leader_fig(m: &mut M, t: &T, who: usize, step: f32, lk: &UnitLook, time: f32, raise: Option<f32>) {
+pub fn leader_fig(m: &mut M, t: &T, who: usize, stride: Step, lk: &UnitLook, time: f32, raise: Option<f32>) {
+    let step = stride.s;
     let t = &scl(t, if who == 4 { 1.5 } else { 1.28 });
     let black = c(0x17181c);
     let (shirt, pants, skin) = match who {
@@ -895,10 +1022,14 @@ pub fn leader_fig(m: &mut M, t: &T, who: usize, step: f32, lk: &UnitLook, time: 
         Some(r) => 0.15 - r * 1.3,
         None if melee => swing_arm(lk, step),
         None if who == 0 => if lk.flash > 0.0 || lk.swing > 0.0 { 2.6 } else { 1.0 },
-        None => 1.5,
+        None => 0.35 - step * 0.35 + (1.15 + step * 0.35) * lk.alert.clamp(0.0, 1.0),
     };
-    let left = if who == 2 || (who == 1 && raise.is_none()) { right.min(1.5) } else { -step * 0.8 };
-    let (r, l) = figure(m, t, &b, &Pose { walk: step, right, left });
+    let left = if who == 2 || (who == 1 && raise.is_none()) { right.min(1.5) } else { step * 0.8 };
+    let (lean, twist) = if raise.is_some() { (0.0, 0.0) } else { effort(lk) };
+    let mut p = Pose { walk: stride, right, left, lean, twist };
+    let hop = act(&mut p, lk.act, time);
+    let (r, l, t) = figure(m, &mv(t, 0.0, 0.0, hop), &b, &p);
+    let t = &t;
     match who {
         1 => {
             // vest with pouches, beret, long rifle

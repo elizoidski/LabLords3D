@@ -62,7 +62,7 @@ pub fn choose(g: Gfx) {
 }
 
 /// Tiles are this wide.
-const TILE: f32 = ROAD * 2.0;
+pub const TILE: f32 = ROAD * 2.0;
 /// Most quads in one draw (the corners are numbered with 16 bits).
 const QUADS: usize = 16_000;
 /// The frozen moment that moving scenery is drawn at.
@@ -134,6 +134,9 @@ pub struct Low {
     v: Vec<Vertex>,
     a: Vec<Vertex>,
     pub built: usize,
+    /// tiles in view that nothing has been made for yet, as after a jump across the map
+    pub gaps: Vec<(i32, i32)>,
+    no_tiles: bool,
     /// quads in all tiles together
     held: usize,
 }
@@ -261,6 +264,8 @@ impl Low {
             v: vec![],
             a: vec![],
             built: 0,
+            gaps: vec![],
+            no_tiles: std::env::var("LL_GAPS").is_ok(),
             held: 0,
         }
     }
@@ -322,6 +327,7 @@ impl Low {
         let first = self.tiles.is_empty();
         let mut out = vec![];
         self.built = 0;
+        self.gaps.clear();
         for &(i, j) in &seen {
             let k = (i, j, near);
             let want = sig(self, k);
@@ -330,7 +336,9 @@ impl Low {
                 // another version of the same tile will do for a moment
                 let other = have.is_some() || (0..3).any(|n| self.tiles.contains_key(&(i, j, n)));
                 let spent = get_time() - t0;
-                if first || if other { spent < 0.004 && self.built < 3 } else { spent < 0.04 } {
+                // LL_GAPS: the tiles are never made, to look at what fills in for them
+                if self.no_tiles {
+                } else if first || if other { spent < 0.004 && self.built < 3 } else { spent < 0.04 } {
                     self.make(k, want, hour, now, v);
                 }
             }
@@ -338,10 +346,12 @@ impl Low {
             if let Some(k) = pick {
                 self.tiles.get_mut(&k).unwrap().used = self.frame;
                 out.push(k);
+            } else {
+                self.gaps.push((i, j));
             }
         }
         // when nothing was needed, get ready what zooming all the way out from here would show, nearest first
-        if self.built == 0 && self.frame % 3 == 0 {
+        if self.built == 0 && self.frame % 3 == 0 && !self.no_tiles {
             let all = View { z: 0.35, ..*v };
             let far = all.world_rect();
             let span = lo(all.half_width(far.y)) + 1;
@@ -380,6 +390,8 @@ impl Low {
         for dark in [false, true] {
             let mut m = M::tile(eye, night, dark, std::mem::take(&mut self.v), std::mem::take(&mut self.a));
             self.scenery(&mut m, r, k.2.min(1), eye, now);
+            #[cfg(feature = "clip")]
+            crate::clip::pause();
             if dark {
                 (self.v, self.a) = (std::mem::take(&mut m.v), std::mem::take(&mut m.a));
             } else {
@@ -445,7 +457,7 @@ impl Low {
         m.scenery = true;
         crate::land::tile(m, r, STILL, lod);
         let mut sink = HashMap::new();
-        let mut city = City { solid: vec![], hot: vec![], eye, sink: &mut sink, dt: 1000.0, t: STILL, lod, taken: now.taken, wet: 0.0, snow: (now.snow * 3.0).round() / 3.0, rec: None };
+        let mut city = City { scare: vec![], solid: vec![], hot: vec![], eye, sink: &mut sink, dt: 1000.0, t: STILL, lod, taken: now.taken, wet: 0.0, snow: (now.snow * 3.0).round() / 3.0, rec: None };
         for by in by0..by0 + 2 {
             for bx in bx0..bx0 + 2 {
                 if !on(bx, by) {
@@ -482,7 +494,7 @@ impl Low {
         let ctx = ctx();
         match &cam.render_target {
             Some(rt) => ctx.begin_pass(Some(rt.render_pass.raw_miniquad_id()), PassAction::Nothing),
-            None => ctx.begin_default_pass(PassAction::Nothing),
+            None => macroquad::window::begin_screen_pass(ctx, PassAction::Nothing),
         }
         self.next = (self.next + 1) % self.pool.len();
         let mut used = 0;
@@ -538,6 +550,25 @@ impl Low {
     }
     /// LL_TILES: how long every tile of the map takes to make, and how big it gets.
     pub fn measure(&mut self, v: &View, now: &Now) {
+        #[cfg(feature = "clip")]
+        if let Ok(gap) = std::env::var("LL_CLIP") {
+            let gap = gap.parse().unwrap_or(0.03);
+            for near in 0..2 {
+                let mut sum = HashMap::new();
+                for (i, j) in (0..256).map(|k| (k % 16, k / 16)) {
+                    crate::clip::start();
+                    self.make((i, j, near), 0, 2, now, v);
+                    crate::clip::finish(&mut sum, gap);
+                }
+                let mut all: Vec<_> = sum.into_iter().collect();
+                all.sort_by(|a, b| b.1.1.total_cmp(&a.1.1));
+                for ((a, b), (n, area, p)) in all {
+                    println!("CLIP{near} {area:>9.0} {n:>6}x  {a} | {b}  at {:.0},{:.0} h{:.1}", p.x, p.z, p.y);
+                }
+            }
+            self.clear();
+            return;
+        }
         for near in 0..2 {
             let mut all: Vec<(f64, usize, i32, i32)> = vec![];
             for j in 0..16 {

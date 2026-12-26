@@ -690,7 +690,7 @@ pub fn vehicle(m: &mut M, t: &T, k: Ride, col: Color, time: f32, lod: u8) {
             }
         }
         Ride::Sport => {
-            wheels(m, t, &[-10.0, 10.0], 7.2, 6.2);
+            wheels(m, t, &[-10.0, 10.0], 7.2, 5.9);
             m.b(t, 0.0, 0.0, 2.0, 34.0, 15.0, 4.2, col);
             m.b(t, 9.0, 0.0, 6.2, 14.0, 13.6, 1.2, lighten(col, 0.06));
             m.b(t, -3.0, 0.0, 6.2, 13.0, 12.0, 4.2, glass);
@@ -813,7 +813,7 @@ pub fn vehicle(m: &mut M, t: &T, k: Ride, col: Color, time: f32, lod: u8) {
             for s in [-1.0, 1.0] {
                 m.b(t, -9.6, s * 6.8, 8.2, 15.4, 1.4, 3.6, col);
             }
-            m.b(t, -16.9, 0.0, 8.2, 1.4, 15.0, 3.6, dark);
+            m.b(t, -16.9, 0.0, 8.2, 1.4, 14.7, 3.6, dark);
             // hay, crates or nothing
             match (col.g * 50.0) as i32 % 3 {
                 0 => {
@@ -853,7 +853,7 @@ pub fn vehicle(m: &mut M, t: &T, k: Ride, col: Color, time: f32, lod: u8) {
             m.b(t, -3.0, 0.0, 3.0, 8.0, 3.8, 4.2, col);
             m.b(t, 1.4, 0.0, 2.6, 5.0, 3.6, 1.2, col);
             m.b(t, 5.0, 0.0, 3.0, 1.6, 3.6, 8.0, col);
-            m.b(t, 4.6, 0.0, 11.0, 1.0, 7.0, 1.0, c(0x2a2e34));
+            m.b(t, 4.6, 0.0, 11.0, 1.0, 7.0, 1.3, c(0x2a2e34));
             m.e(t, 6.0, 0.0, 8.4, 0.8, 2.0, 2.0, c(0xfff3c0));
             // the rider, and a box of food behind
             m.b(t, -1.6, 0.0, 7.0, 3.6, 5.2, 6.8, darken(col, 0.4));
@@ -957,6 +957,12 @@ pub struct Pose {
     pub y: f32,
     pub ang: f32,
     pub run: f32,
+    /// 0 at ease, 1 in a fight, eased
+    pub alert: f32,
+    /// how sharply they are turning
+    pub turn: f32,
+    /// seconds since they last moved or fought
+    pub calm: f32,
     /// sideways nudge out of cars
     off: (f32, f32),
     last: (f32, f32),
@@ -965,7 +971,7 @@ pub struct Pose {
 
 impl Pose {
     pub fn still(x: f32, y: f32, ang: f32) -> Pose {
-        Pose { x, y, ang, run: 0.0, off: (0.0, 0.0), last: (0.0, 0.0), seen: 0.0 }
+        Pose { x, y, ang, run: 0.0, alert: 0.0, turn: 0.0, calm: 0.0, off: (0.0, 0.0), last: (0.0, 0.0), seen: 0.0 }
     }
 }
 
@@ -980,8 +986,8 @@ impl Poses {
         self.0.get(&id)
     }
     /// Follow the real unit at (x, y) facing `ang`; `cars` are boxes to keep out of.
-    pub fn follow(&mut self, id: u32, x: f32, y: f32, ang: f32, walk: f32, dt: f32, now: f32, cars: &[Rect]) -> Pose {
-        let fresh = Pose { x, y, ang, run: 0.0, off: (0.0, 0.0), last: (walk, 0.0), seen: now };
+    pub fn follow(&mut self, id: u32, x: f32, y: f32, ang: f32, walk: f32, fight: bool, dt: f32, now: f32, cars: &[Rect]) -> Pose {
+        let fresh = Pose { x, y, ang, run: 0.0, alert: 0.0, turn: 0.0, calm: 0.0, off: (0.0, 0.0), last: (walk, 0.0), seen: now };
         let p = self.0.entry(id).or_insert(fresh);
         if (p.x - p.off.0 - x).hypot(p.y - p.off.1 - y) > 70.0 || now - p.seen > 0.5 || now < p.seen {
             *p = fresh;
@@ -1010,11 +1016,16 @@ impl Poses {
         if d > std::f32::consts::PI {
             d -= std::f32::consts::TAU;
         }
-        p.ang += d * k(13.0);
+        let d = d * k(13.0);
+        p.ang += d;
+        p.turn += (d / dt - p.turn) * k(8.0);
         // legs stop when the feet do, instead of freezing in mid stride
         let moving = walk - p.last.0 > 8.0 * dt;
         p.last.0 = walk;
         p.run += (if moving { 1.0 } else { 0.0 } - p.run) * k(10.0);
+        // guns come up fast and go down slowly
+        p.alert += (if fight { 1.0 } else { 0.0 } - p.alert) * if fight { k(16.0) } else { k(2.5) };
+        p.calm = if moving || fight { 0.0 } else { p.calm + dt };
         *p
     }
     pub fn tidy(&mut self, now: f32) {

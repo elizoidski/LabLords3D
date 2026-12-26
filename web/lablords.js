@@ -1,15 +1,17 @@
 // Lab Lords 3D in the browser: the saved game, the voices, the pointer and the keyboard. The other half is src/web.rs.
 "use strict";
 (function () {
-    const SLOT = "LabLords3D.save";
+    const SLOTS = ["LabLords3D.save", "LabLords3D.auto.save"]; // the player's own, the autosave; with ".when" the time
     const LEVEL = "LabLords3D.graphics"; // 0 low, 1 medium, 2 high
+    const DISPLAY = "LabLords3D.display"; // resolution and the like, as text
+    let display = null;
     let slot = null; // the saved game's bytes, read once
     let voice = null, waiting = false;
     let inside = true, playing = false;
 
-    function read() {
+    function read(k) {
         try {
-            const s = localStorage.getItem(SLOT);
+            const s = localStorage.getItem(SLOTS[k]);
             return s === null ? null : Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
         } catch (e) {
             console.warn("no saved game could be read", e);
@@ -40,20 +42,22 @@
             Object.assign(imports.env, {
                 // (gl.js has everything the game draws with except this one)
                 glDepthMask: (on) => gl.depthMask(!!on),
-                ll_save: function (p, n) {
+                ll_save: function (k, p, n) {
                     const b = new Uint8Array(wasm_memory.buffer, p, n);
                     let s = "";
                     for (let i = 0; i < n; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
                     try {
-                        localStorage.setItem(SLOT, btoa(s));
+                        localStorage.setItem(SLOTS[k], btoa(s));
+                        localStorage.setItem(SLOTS[k] + ".when", String(Date.now() / 1000));
                         return true;
                     } catch (e) {
                         console.warn("the game could not be saved", e);
                         return false;
                     }
                 },
-                ll_saved_len: function () { slot = read(); return slot ? slot.length : -1; },
+                ll_saved_len: function (k) { slot = read(k); return slot ? slot.length : -1; },
                 ll_saved_get: function (p) { new Uint8Array(wasm_memory.buffer, p, slot.length).set(slot); slot = null; },
+                ll_saved_when: function (k) { try { return parseFloat(localStorage.getItem(SLOTS[k] + ".when")) || 0; } catch (e) { return 0; } },
                 ll_voice_play: function (p, n, vol) {
                     hush();
                     const a = voice = new Audio("voices/" + UTF8ToString(p, n));
@@ -70,6 +74,12 @@
                 ll_full_screen: () => document.fullscreenElement !== null,
                 ll_graphics: level,
                 ll_keep_graphics: (n) => { try { localStorage.setItem(LEVEL, String(n)); } catch (e) { /* asked again next time */ } },
+                ll_display_len: () => {
+                    try { const s = localStorage.getItem(DISPLAY); display = s === null ? null : new TextEncoder().encode(s); } catch (e) { display = null; }
+                    return display ? display.length : -1;
+                },
+                ll_display_get: (p) => { new Uint8Array(wasm_memory.buffer, p, display.length).set(display); },
+                ll_keep_display: (p, n) => { try { localStorage.setItem(DISPLAY, UTF8ToString(p, n)); } catch (e) { /* normal again next time */ } },
                 ll_playing: (on) => { playing = !!on; },
             });
         },

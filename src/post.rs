@@ -7,7 +7,7 @@ const VERT: &str = r#"#version 100
 attribute vec3 position;
 attribute vec2 texcoord;
 attribute vec4 color0;
-varying lowp vec2 uv;
+varying highp vec2 uv;
 uniform mat4 Model;
 uniform mat4 Projection;
 void main() {
@@ -18,7 +18,7 @@ void main() {
 /// Keeps only the bright parts, averaged over a few taps so the downsample doesn't sparkle.
 const BRIGHT: &str = r#"#version 100
 precision mediump float;
-varying lowp vec2 uv;
+varying highp vec2 uv;
 uniform sampler2D Texture;
 uniform vec2 Texel;
 uniform float Threshold;
@@ -34,7 +34,7 @@ void main() {
 
 const BLUR: &str = r#"#version 100
 precision mediump float;
-varying lowp vec2 uv;
+varying highp vec2 uv;
 uniform sampler2D Texture;
 uniform vec2 Dir;
 void main() {
@@ -50,7 +50,7 @@ void main() {
 /// the hour. In a heat wave the air shimmers.
 const GRADE: &str = r#"#version 100
 precision mediump float;
-varying lowp vec2 uv;
+varying highp vec2 uv;
 uniform sampler2D Texture;
 uniform float Night;
 uniform vec3 Mul;
@@ -75,9 +75,18 @@ void main() {
     gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }"#;
 
+/// Only the picture as it is, for Low.
+const PLAIN: &str = r#"#version 100
+precision mediump float;
+varying highp vec2 uv;
+uniform sampler2D Texture;
+void main() {
+    gl_FragColor = vec4(texture2D(Texture, uv).rgb, 1.0);
+}"#;
+
 const ADD: &str = r#"#version 100
 precision mediump float;
-varying lowp vec2 uv;
+varying highp vec2 uv;
 uniform sampler2D Texture;
 uniform float Strength;
 void main() {
@@ -99,6 +108,8 @@ pub struct Post {
     m_blur_v: Material,
     m_grade: Material,
     m_add: Material,
+    m_plain: Material,
+    samples: i32,
 }
 
 fn mat(frag: &str, uniforms: Vec<UniformDesc>, additive: bool) -> Material {
@@ -124,18 +135,26 @@ impl Post {
             m_blur: mat(BLUR, vec![UniformDesc::new("Dir", UniformType::Float2)], false),
             m_blur_v: mat(BLUR, vec![UniformDesc::new("Dir", UniformType::Float2)], false),
             m_grade: mat(GRADE, vec![UniformDesc::new("Night", UniformType::Float1), UniformDesc::new("Mul", UniformType::Float3), UniformDesc::new("Mood", UniformType::Float4)], false),
+            m_plain: load_material(ShaderSource::Glsl { vertex: VERT, fragment: PLAIN }, Default::default()).expect("plain shader"),
+            samples: 0,
             m_add: mat(ADD, vec![UniformDesc::new("Strength", UniformType::Float1)], true),
         }
     }
 
     /// The target the 3D camera should draw into this frame (None = straight to the screen).
     pub fn target(&mut self) -> Option<RenderTarget> {
-        if !self.on {
+        let d = screen_dpi_scale();
+        let (fw, fh) = ((screen_width() * d).round(), (screen_height() * d).round());
+        let (w, h) = crate::display::scene_size(fw, fh);
+        let n = crate::display::samples();
+        // Low draws straight to the screen, unless the display settings ask for another size or smooth edges
+        if !self.on && n == 1 && (w, h) == (fw as u32, fh as u32) {
+            (self.scene, self.a, self.b) = (None, None, None);
             return None;
         }
-        let (w, h) = (screen_width().max(16.0) as u32, screen_height().max(16.0) as u32);
-        if self.size != (w, h) || self.scene.is_none() {
-            let s = render_target_ex(w, h, RenderTargetParams { sample_count: 4, depth: true });
+        if self.size != (w, h) || self.samples != n || self.scene.is_none() {
+            self.samples = n;
+            let s = render_target_ex(w, h, RenderTargetParams { sample_count: n, depth: true });
             s.texture.set_filter(FilterMode::Linear);
             let (qw, qh) = ((w / 4).max(4), (h / 4).max(4));
             let a = render_target(qw, qh);
@@ -169,9 +188,16 @@ impl Post {
     pub fn finish(&mut self, night: f32, glow: f32, mood: crate::weather::Grade, t: f32) {
         let (Some(scene), Some(a), Some(b)) = (self.scene.clone(), self.a.clone(), self.b.clone()) else { return };
         let (sw, sh) = (screen_width(), screen_height());
+        if !self.on {
+            set_default_camera();
+            gl_use_material(&self.m_plain);
+            draw_texture_ex(&scene.texture, 0.0, 0.0, WHITE, DrawTextureParams { dest_size: Some(vec2(sw, sh)), flip_y: true, ..Default::default() });
+            gl_use_default_material();
+            return;
+        }
         let (qw, qh) = (a.texture.width(), a.texture.height());
         // bright pass into a, blur a -> b -> a
-        self.m_bright.set_uniform("Texel", vec2(1.0 / sw, 1.0 / sh));
+        self.m_bright.set_uniform("Texel", vec2(1.0 / scene.texture.width(), 1.0 / scene.texture.height()));
         self.m_bright.set_uniform("Threshold", 0.62 - 0.12 * night);
         let fl = true;
         Self::pass(&a, &scene.texture, &self.m_bright, fl);

@@ -15,7 +15,8 @@ Where this section and the older notes disagree, this section is right.
   lines are recorded, so keep bosses on the board: `LL_VOICES=1` checks the recordings and `LL_FOLK=1` checks that bosses turn up.
   People you meet in the street have text only, no recordings.
 - `App::covered` says when a window hides dialogue boxes. Add any new full-screen window to it.
-- Saving (`save.rs`): one slot, `LabLords3D.save` next to the exe. The `save_struct!` / `save_enum!` lists at the end of each file must name every
+- Saving (`save.rs`): two slots next to the exe, `LabLords3D.save` (F5) and `LabLords3D.auto.save` (`App::autosave`, every `AUTO_EVERY` seconds of play,
+  written on a thread; skipped while the Compound is below 40% health). Neither writes over the other. The `save_struct!` / `save_enum!` lists at the end of each file must name every
   field (it does not compile otherwise). Raise `VERSION` in `save.rs` when a saved struct or enum changes. `LL_SAVETEST=1` checks that
   a loaded game plays on exactly like the saved one in all four worlds.
 - New tests: `LL_TOUR="map"` or `"bx,by,zoom,tilt,name;..."` (with `LL_TEST=1`, `LL_SHOT`, and `LL_TOD`, `LL_WX`, `LL_BIOME`), `LL_FOLK=1`,
@@ -48,6 +49,27 @@ Where this section and the older notes disagree, this section is right.
   - The site is the `gh-pages` branch, which holds only the built files. After every update, with `main` pushed, from the git checkout:
     `web\build.ps1`, then `git worktree add target\pages gh-pages` (once), `robocopy target\web target\pages /MIR /XF .git`, scan it as in step 3
     of Publishing, commit in `target\pages` and `git push origin gh-pages`. GitHub shows it a minute or two later.
+- **Discord** (25 December, `src/presence.rs`, Windows only): shows the city, the act, the leader and the time played on the player's Discord
+  profile, through Discord's local pipe, with no extra crate. `APP_ID` at the top of that file is the one setting: the Application ID
+  from https://discord.com/developers/applications. While it is empty nothing starts. The test modes never use it. With an ID set, closing
+  the window goes through the main loop (`prevent_quit`), so the presence is cleared first.
+- **Display settings** (26 December, `src/display.rs`): `Display` is what the player chose, kept in `LabLords3D.display` next to the exe (local storage in
+  the browser). With a resolution of its own, the *whole* frame is drawn into an off-screen picture of that size and then shown in the window
+  (`set_picture_size` in the engine's `window.rs`), so the monitor never changes mode. `screen_width`, the mouse, the touch points and
+  `get_screen_data` all speak in that picture's size. Draw to "the screen" with `begin_screen_pass`, never with miniquad's `begin_default_pass`, or it
+  misses the picture. The sharpness of the 3D scene (`scene_size`) and its smoothing (`samples`) are separate.
+  - `mod win` is the full screen for Windows: a borderless window on the monitor the game is on. "Compatible full screen" makes it one line taller than the
+    monitor, which keeps graphics drivers from switching to exclusive full screen. The process is now aware of display scaling per monitor.
+  - The reported artifacts in full screen were never seen here. These are the likely causes that were found and removed: the scaled-up
+    picture on displays with scaling, 16-bit depth without smoothing, the screen texture blended with what was under it, and a text atlas that was
+    deleted while the frame still used it.
+  - `LL_RES=1` (with `LL_TEST=1 LL_SHOT`) goes through a list of settings and compares pictures; `LL_DISPLAY="resolution=1280x720;smooth=0"` starts with settings.
+- **Movement** (26 December, `blocky.rs`): `figure` takes a `Pose` with a `Step` (where in the stride) and returns the hands and the upper body; `act` holds the
+  pastimes. `LL_MOVES=1` writes every movement as a sheet of steps. `game::FALLEN` (who just went down) is looks only and not saved.
+- **Extras** (26 December, `quirks.rs`): the cat, the fireworks and the visitor. `LL_QUIRKS=1` takes their pictures in the real world.
+- After changing keys or the main loop, start the game and use it by hand (`xdotool` will do): the tests above call the drawing directly and would not notice
+  that no key works.
+
 # Handoff notes (19 December 2026)
 
 Lab Lords v9 is the original 2D game. This folder is a copy of it with the drawing replaced by a 3D brick city. It is
@@ -113,9 +135,13 @@ window and need both `LL_TEST=20` and `LL_SHOT=<folder\prefix>` for the pictures
 | `LL_CARS=10` | Traffic alone: cars inside each other, people inside cars |
 | `LL_VIS=12` | Draws each view twice, a hair apart, and lists patches that flicker |
 | `LL_FILM=1` | 40 frames of a crew crossing town |
+| `LL_MOVES=1`, `LL_QUIRKS=1` | Sheets of every movement, and the cat, fireworks and visitor in the city |
+| `LL_RES=1` | Goes through the display settings and compares pictures |
 | `LL_BLOCKS=1`, `LL_MODELS=1` | Pictures of each new block and of every model |
 | `LL_PICK=1` | Simulated clicks on 3D buildings and crew |
 | `LL_PERF=1` | Frame time at several zooms |
+| `LL_CLIP=1` | Finds surfaces of different colours that lie in the same plane and flicker. Needs a build with `--features clip` (`src/clip.rs`) |
+| `LL_GAPS=1` | Low and Medium never make their tiles, to look at the bare ground that fills in for them |
 | `LL_SOUNDS=<folder>` | Writes the city sounds as WAV files |
 
 PowerShell example: `$env:LL_FUZZ='20'; .\target\release\lablords.exe | Out-Host; Remove-Item Env:LL_FUZZ`
@@ -186,6 +212,19 @@ on an RTX 5070.
   through it on Low and Medium; on High the tower is lowered.
 - Medium also has the glow (`post.rs`), smooth edges, all the rain and snow, and small bricks from further away. Smooth
   edges on the menus only change after a restart.
+- After a jump across the map the tiles take a few frames to make. Until then `land::stand_in` and the streets fill the
+  hole (`Low::gaps`), which used to be black.
 - Far things are drawn with fewer bricks, never hidden: the owner wants the whole world in sight.
 - Tests: `LL_GFX=0`, `1` or `2` picks the level (without it a test runs on the saved level, or Low), `LL_TILES=1` times
   every tile. `LL_PERF` on a fast desktop, whole city in view: High 14 ms, Medium 1.6 ms, Low 1.6 ms.
+
+## Graphics fixes (December 2026)
+
+- **Flicker:** two faces of different colours in the same plane fight over every pixel. About 60 such places were moved a
+  little apart. Keep at least 0.15 between faces when adding models, and look for new ones with `LL_CLIP`.
+- **Depth:** Medium and High draw into their own picture, whose depth buffer had only 16 bits. The vendored macroquad now
+  asks for 24 (`render_target_ex` in `texture.rs`).
+- **Roads:** far ground is a coarse mesh that could cover a road on a slope. Squares with a road in them stay fine
+  (`rough` in `land.rs`). Bends have a full corner, and railings leave the way open where another road joins.
+- **Menu size:** `screen_dpi_scale` in the vendored `window.rs` picks the size of the menus from the window: smaller below
+  1280 x 720, larger above 1920 x 1080. All layout code works in these units. `post.rs` uses real pixels.

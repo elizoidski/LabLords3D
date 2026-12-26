@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
-/// Owner's rule: every gang's crew walks straight through buildings, walls, houses and scenery.
+/// The rule: every gang's crew walks straight through buildings, walls, houses and scenery.
 /// Set to false for the old behaviour, where they plan a way round.
 pub const PHASE: bool = true;
 

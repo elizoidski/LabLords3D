@@ -65,13 +65,17 @@ fn sky_lit(m: &M, col: Color, n: Vec3, fog: f32, glow: bool) -> [u8; 4] {
     };
     [out(r, 0.022), out(g, 0.03), out(b, 0.045), ((col.a * m.alpha).clamp(0.0, 1.0) * 255.0) as u8]
 }
+#[cfg_attr(feature = "clip", track_caller)]
 fn quad(m: &mut M, p: [Vec3; 4], col: [u8; 4]) {
+    #[cfg(feature = "clip")]
+    crate::clip::note(p, col);
     let out = if col[3] < 255 { &mut m.a } else { &mut m.v };
     for p in p {
         out.push(Vertex { position: p, uv: vec2(0.02, 0.02), color: col, normal: Vec4::ZERO });
     }
 }
 /// A flat four-cornered patch of ground or water at height `h`.
+#[cfg_attr(feature = "clip", track_caller)]
 pub fn patch(m: &mut M, p: [(f32, f32); 4], h: f32, col: Color, glow: bool) {
     let fog = m.fog_at(p[0].0, p[0].1);
     let k = sky_lit(m, col, Vec3::Y, fog, glow);
@@ -506,11 +510,13 @@ pub fn doll(m: &mut M, v: &Cx, t: &T, shirt: Color, pants: Color, skin: Color, h
         return;
     }
     let sw = step * 0.75;
+    // (the feet stay on the ground as the legs spread)
+    let t = &mv(t, 0.0, 0.0, -13.0 * (1.0 - sw.cos()));
     for (s, a) in [(1.0, sw), (-1.0, -sw)] {
         m.b(&pitch(&mv(t, 0.0, s * 3.1, 13.0), a), 0.0, 0.0, -13.0, 5.8, 5.8, 13.0, pants);
     }
     m.b(t, 0.0, 0.0, 13.0, 6.2, 12.4, 13.0, shirt);
-    for (s, a) in [(1.0, arm + step * 0.8), (-1.0, -step * 0.8)] {
+    for (s, a) in [(1.0, arm - step * 0.8), (-1.0, step * 0.8)] {
         m.b(&pitch(&mv(t, 0.0, s * 9.0, 25.0), a), 0.0, 0.0, -12.0, 5.2, 5.0, 13.0, darken(shirt, 0.08));
     }
     m.b(t, 0.0, 0.0, 27.0, 8.8, 8.8, 7.6, skin);

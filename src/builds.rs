@@ -296,7 +296,7 @@ fn lab(m: &mut M, t: &T, style: u8, col: Color, s: f32, time: f32, seed: i32) {
                 for b in 0..3 {
                     m.cyl(t, *x, y, 8.0 + b as f32 * 11.0, r * 1.04, 1.4, c(0x9aa2ac));
                 }
-                m.cyl(t, *x, y, z - 8.0, r * 1.03, 4.0, if i == 1 { col } else { darken(col, 0.25) });
+                m.cyl(t, *x, y, z - 8.0, r * 1.07, 4.0, if i == 1 { col } else { darken(col, 0.25) });
                 m.cone(t, *x, y, 2.0 + z, r, r * 0.25, 5.0, c(0xaab2bc), Mat::Plain);
                 for k in 0..6 {
                     m.b(t, *x, y + r, 5.0 + k as f32 * 5.0, 4.4, 1.2, 1.0, c(0x4a5058));
@@ -381,7 +381,7 @@ fn lab(m: &mut M, t: &T, style: u8, col: Color, s: f32, time: f32, seed: i32) {
                 let y = -h + 13.0 + r as f32 * 19.0;
                 m.b(t, 0.0, y, 2.0, w, 13.0, 2.4, c(0x3a4048));
                 for s in [-1.0, 1.0] {
-                    m.b(t, s * (w / 2.0 - 1.0), y, 2.0, 2.0, 13.0, 25.0, c(0xe07a20));
+                    m.b(t, s * (w / 2.0 - 0.7), y, 2.0, 2.0, 13.4, 25.0, c(0xe07a20));
                 }
                 m.b(t, 0.0, y + 6.0, 14.0, w, 1.4, 1.4, c(0xe07a20));
                 let n = (w / 10.5) as i32;
@@ -421,7 +421,7 @@ fn lab(m: &mut M, t: &T, style: u8, col: Color, s: f32, time: f32, seed: i32) {
     let cyc = (time * 0.12 + seed as f32 * 0.37).fract();
     m.b(t, h + 8.0, h - 10.0, 0.4, 13.0, 14.0, 2.0, c(0x9a744a));
     for k in 0..((cyc * 7.0) as i32).min(6) {
-        crate_box(m, t, h + 5.0 + (k % 2) as f32 * 6.0, h - 13.5 + ((k / 2) % 2) as f32 * 6.5, 2.4 + (k / 4) as f32 * 5.5, 5.4, if k % 3 == 0 { col } else { c(0xc8b088) });
+        crate_box(m, t, h + 5.0 + (k % 2) as f32 * 6.0, h - 13.5 + ((k / 2) % 2) as f32 * 6.5, 2.4 + (k / 4) as f32 * 5.7, 5.4, if k % 3 == 0 { col } else { c(0xc8b088) });
     }
 }
 
@@ -660,12 +660,18 @@ pub fn front(m: &mut M, t: &T, k: u8, owner: Option<Color>, time: f32) {
 }
 
 /// A plain citizen, randomly dressed.
-pub fn person(m: &mut M, t: &T, seed: i32, step: f32) {
+pub fn person(m: &mut M, t: &T, seed: i32, step: impl Into<Step>) {
+    person_up(m, t, seed, step, 0.0);
+}
+/// The same with both hands this far up (0: they just swing).
+pub fn person_up(m: &mut M, t: &T, seed: i32, step: impl Into<Step>, hands: f32) {
+    let walk = step.into();
     let r = |k: u32| hsh(seed, 17, k);
     let shirt = [c(0x3f78c8), c(0xc84848), c(0x6a6f78), c(0xd8a040), c(0x46a070), c(0xe8e4da), c(0x8a5ac0)][(r(1) * 6.99) as usize];
     let pants = [c(0x2f3a58), c(0x2a2c32), c(0x6a5840)][(r(2) * 2.99) as usize];
     let skin = c(SKINS[(r(3) * 3.99) as usize]);
-    figure(m, t, &Body { shirt, pants, skin, sleeve: darken(shirt, 0.06), shoe: c(0x1c1c20) }, &Pose { walk: step, right: step * 0.8, left: -step * 0.8 });
+    let up = figure(m, t, &Body { shirt, pants, skin, sleeve: darken(shirt, 0.06), shoe: c(0x1c1c20) }, &Pose { walk, right: hands - walk.s * if hands > 0.0 { 0.2 } else { 0.8 }, left: hands + walk.s * if hands > 0.0 { 0.2 } else { 0.8 }, ..Default::default() }).2;
+    let t = &up;
     let hair = [c(0x2a1c14), c(0x5a3a20), c(0xd8b060), c(0x15151a)][(r(4) * 3.99) as usize];
     if r(5) < 0.3 {
         m.cyl(t, 0.0, 0.0, 33.4, 5.3, 2.8, shirt);
@@ -894,7 +900,7 @@ fn lux(m: &mut M, t: &T, i: u8, fc: Color, time: f32) {
             m.cyl(t, 0.0, -6.0, 49.0, 3.0, 5.0, gold);
             flag(m, t, -28.0, -20.0, 25.0, 24.0, fc, time);
             for k in 0..3 {
-                m.b(t, 0.0, 25.0 + k as f32 * 2.6, 3.0 - k as f32, 30.0, 2.6, 2.0, c(0xe4e0d4));
+                m.b(t, 0.0, 25.0 + k as f32 * 2.6, 3.15 - k as f32, 30.0, 2.6, 2.0, c(0xe4e0d4));
             }
         }
         5 => {
@@ -995,7 +1001,7 @@ fn lux(m: &mut M, t: &T, i: u8, fc: Color, time: f32) {
             m.b(t, 0.0, 15.4, 12.0, 20.0, 1.0, 4.0, gold);
             let q = scl(&yaw(&mv(t, 0.0, 0.0, 17.0), std::f32::consts::FRAC_PI_2), 1.35);
             let g = Body { shirt: gold, pants: c(0xe8b434), skin: c(0xffe08a), sleeve: gold, shoe: c(0xd8a020) };
-            let (r, _) = figure(m, &q, &g, &Pose { walk: 0.1, right: 2.6, left: 0.2 });
+            let (r, ..) = figure(m, &q, &g, &Pose { walk: 0.1.into(), right: 2.6, left: 0.2, ..Default::default() });
             m.cone(&r, 0.0, 0.0, -9.0, 4.4, 1.6, 7.0, c(0xfff0b0), Mat::Glow);
             for k in 0..4 {
                 let a = time * 0.7 + k as f32 * 1.57;
@@ -1022,13 +1028,13 @@ fn sandbags(m: &mut M, t: &T, r: f32, n: i32, rows: i32) {
         for k in 0..n {
             let a = (k as f32 + l as f32 * 0.5) / n as f32 * std::f32::consts::TAU;
             let q = yaw(&mv(t, a.cos() * (r - l as f32), a.sin() * (r - l as f32), l as f32 * 4.6), a);
-            m.b(&q, 0.0, 0.0, 0.0, 7.0, std::f32::consts::TAU * r / n as f32 * 0.92, 4.8, if (k + l) % 2 == 0 { c(0xb8a274) } else { c(0xa08c60) });
+            m.b(&q, 0.0, 0.0, 0.0, 7.0, std::f32::consts::TAU * r / n as f32 * 0.92, 4.8 + (k % 2) as f32 * 0.15, if (k + l) % 2 == 0 { c(0xb8a274) } else { c(0xa08c60) });
         }
     }
 }
 
 fn gunner(m: &mut M, t: &T, f: usize, id: u32, time: f32) {
-    unit(m, t, UT::Shooter, f, &UnitLook { ang: 0.0, walk: 0.0, run: 1.0, flash: 0.0, swing: 0.0, rank: 0, hurt: 0.0 }, time, id);
+    unit(m, t, UT::Shooter, f, &UnitLook { ang: 0.0, walk: 0.0, run: 1.0, flash: 0.0, swing: 0.0, rank: 0, hurt: 0.0, look: 0.0, alert: 1.0, act: (0, 0.0) }, time, id);
 }
 
 /// The finished building body, without levels or construction dressing.
@@ -1130,7 +1136,7 @@ fn body(m: &mut M, t: &T, k: &Look) {
             m.s(t, 0.0, h - 5.0, 1.4, 18.0, 12.0, 1.2, c(0x9a9488));
             for x in [-1.0, 1.0] {
                 m.b(t, x * (h - 8.0), h, 1.4, 18.0, 5.0, 6.0, c(0x2f7a3a));
-                m.b(t, x * (h - 2.0), h, 1.4, 5.0, 5.0, 8.0, c(0x378a44));
+                m.b(t, x * (h - 2.0), h, 1.4, 5.0, 5.4, 8.0, c(0x378a44));
             }
         }
         BT::Crew => {
@@ -1226,7 +1232,7 @@ fn body(m: &mut M, t: &T, k: &Look) {
             parapet(m, &q, w + 2.0, d2 + 2.0, 30.0, 2.8, 4.0, c(0xa88058));
             // the three gold balls
             let g = c(0xffd040);
-            m.b(&q, 0.0, 6.0, 31.4, 2.4, 2.4, 22.0, c(0x5a4a30));
+            m.b(&q, 0.0, 6.0, 31.4, 2.4, 2.0, 21.6, c(0x5a4a30));
             m.b(&q, 0.0, 6.0, 51.0, 22.0, 2.4, 2.4, c(0xcfa040));
             for (x, z) in [(-10.0, 44.0), (10.0, 44.0), (0.0, 40.0)] {
                 m.ball(&q, x, 8.0, z, 5.2, g, if blink(time, 0.5, x) { Mat::Glow } else { Mat::Plain });
@@ -1324,7 +1330,7 @@ fn body(m: &mut M, t: &T, k: &Look) {
             m.b(&q, 0.0, 0.0, 0.0, s * 0.82, s * 0.82, 2.6, wd);
             parapet(m, &q, s * 0.82, s * 0.82, 2.6, 2.4, 6.0, c(0x4f6238));
             let g = yaw(&mv(&q, 0.0, 0.0, 2.0), ang);
-            unit(m, &scl(&g, 0.72), UT::Sniper, f, &UnitLook { ang: 0.0, walk: 0.0, run: 1.0, flash: 0.0, swing: 0.0, rank: 0, hurt: 0.0 }, time, 1);
+            unit(m, &scl(&g, 0.72), UT::Sniper, f, &UnitLook { ang: 0.0, walk: 0.0, run: 1.0, flash: 0.0, swing: 0.0, rank: 0, hurt: 0.0, look: 0.0, alert: 1.0, act: (0, 0.0) }, time, 1);
             m.b(&g, 20.0 - flash * 30.0, 4.0, 14.6, 34.0, 1.8, 2.0, c(0x15181c));
             m.e(&g, 10.0, 4.0, 17.0, 5.0, 2.0, 2.0, if blink(time, 0.7, 0.3) { c(0xa0e0ff) } else { c(0x2a2e33) });
             muzzle(m, &mv(&g, 0.0, 4.0, 0.0), 40.0, 15.6, 4.0, flash);
@@ -1345,7 +1351,7 @@ fn body(m: &mut M, t: &T, k: &Look) {
             }
             let q = pitch(&mv(&q, -flash * 14.0, 0.0, 9.0), -0.85);
             m.cyl(&q, 0.0, 0.0, -8.0, 6.0, h + 12.0, c(0x3a424a));
-            m.cyl(&q, 0.0, 0.0, h, 7.0, 4.0, c(0x24282d));
+            m.cyl(&q, 0.0, 0.0, h, 7.0, 4.4, c(0x24282d));
             if flash > 0.0 {
                 m.ball(&q, 0.0, 0.0, h + 8.0, 7.0, c(0xffe8a0), Mat::Glow);
             }
@@ -1376,7 +1382,7 @@ fn body(m: &mut M, t: &T, k: &Look) {
                 let a = scl(&yaw(&mv(&q, s * (9.0 + p), 0.0, 6.8), if s < 0.0 { 0.0 } else { 3.14 }), 0.6);
                 let col = if s < 0.0 { c(0xd03030) } else { c(0x3050d0) };
                 let (ra, la) = (1.3 + p * 0.4, 1.3 - p * 0.4);
-                let (r, l) = figure(m, &a, &Body { shirt: c(SKINS[(s > 0.0) as usize * 2]), pants: col, skin: c(SKINS[(s > 0.0) as usize * 2]), sleeve: c(SKINS[(s > 0.0) as usize * 2]), shoe: WHITE }, &Pose { walk: p * 0.3, right: ra, left: la });
+                let (r, l, _) = figure(m, &a, &Body { shirt: c(SKINS[(s > 0.0) as usize * 2]), pants: col, skin: c(SKINS[(s > 0.0) as usize * 2]), sleeve: c(SKINS[(s > 0.0) as usize * 2]), shoe: WHITE }, &Pose { walk: (p * 0.3).into(), right: ra, left: la, lean: 0.12, twist: p * 0.35 });
                 m.b(&r, 0.0, 0.0, -4.0, 7.0, 7.0, 6.0, col);
                 m.b(&l, 0.0, 0.0, -4.0, 7.0, 7.0, 6.0, col);
             }
@@ -1509,7 +1515,7 @@ fn body(m: &mut M, t: &T, k: &Look) {
                 m.b(&q, -w / 2.0 + 4.0 + i as f32 * (w - 8.0) / 5.0, d2 / 2.0 + 1.2, 7.0, 1.4, 1.2, 17.0, c(0xd0d8de));
             }
             for (k, x) in [-16.0, 2.0, 18.0].iter().enumerate() {
-                m.b(&q, *x, d2 / 2.0 + 1.4, 8.0, 5.0, 0.8, 9.0, [c(0x1d2430), c(0x3a8a6a), c(0x8a4ac0)][k]);
+                m.b(&q, *x, d2 / 2.0 + 1.7, 8.0, 5.0, 0.8, 9.0, [c(0x1d2430), c(0x3a8a6a), c(0x8a4ac0)][k]);
             }
             m.b(&q, 0.0, d2 / 2.0 + 1.2, 25.0, w, 1.8, 3.0, fc);
             m.s(&q, 0.0, 0.0, 30.0, w, d2, 1.4, c(0xc0c8ce));
@@ -1644,7 +1650,7 @@ fn body(m: &mut M, t: &T, k: &Look) {
             m.b(t, 0.0, 0.0, 3.0, s - 4.0, s - 4.0, 8.0, c(0x646e7a));
             m.b(t, 0.0, 0.0, 11.0, s - 16.0, s - 16.0, 4.0, c(0x4e5864));
             for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                m.cyl(t, x * (h - 3.0), y * (h - 3.0), 3.0, 7.0, 14.0, c(0x7a8692));
+                m.cyl(t, x * (h - 3.0), y * (h - 3.0), 3.0, 7.0, 14.3, c(0x7a8692));
                 m.cyl(t, x * (h - 3.0), y * (h - 3.0), 17.0, 5.0, 2.0, fc);
             }
             m.cyl(t, 0.0, 0.0, 15.0, h * 0.55, 4.0, c(0x343a42));
@@ -1855,7 +1861,7 @@ fn levels(m: &mut M, t: &T, k: &Look) {
             let y = -h + (i as f32 + 0.5) * s / n as f32;
             for x in [-1.0, 1.0] {
                 m.b(t, x * (h + 2.6), y, 0.0, 2.6, s / n as f32 - 2.4, 17.0, c(0x66707c));
-                m.b(t, x * (h + 3.0), y, 13.0, 2.8, s / n as f32 - 2.4, 1.6, fc);
+                m.b(t, x * (h + 3.0), y, 13.0, 2.8, s / n as f32 - 2.0, 1.6, fc);
             }
         }
         for (i, (x, y)) in [(-1.0f32, -1.0f32), (1.0, 1.0)].iter().enumerate() {
@@ -1870,7 +1876,7 @@ fn levels(m: &mut M, t: &T, k: &Look) {
     }
     if k.lvl >= 5 {
         for (x, y) in corners {
-            m.b(t, x * (h + 1.0), y * (h + 1.0), 0.0, 6.4, 6.4, 15.0, gold);
+            m.b(t, x * (h + 1.0), y * (h + 1.0), 0.0, 6.4, 6.4, 15.4, gold);
             m.ball(t, x * (h + 1.0), y * (h + 1.0), 17.0, 3.4, gold, Mat::Plain);
         }
         let p = 0.25 + 0.25 * (time * 2.5).sin();
@@ -1931,7 +1937,7 @@ pub fn building(m: &mut M, t: &T, k: &Look) {
     }
     // under construction: rising shell inside scaffolding, hazard fence round the lot
     let p = k.prog.clamp(0.0, 1.0);
-    m.s(t, 0.0, 0.0, 0.0, s, s, 1.4, c(0x6a5a44));
+    m.s(t, 0.0, 0.0, 0.0, s + 0.6, s + 0.6, 1.5, c(0x6a5a44));
     if p > 0.04 {
         body(m, &scl_h(t, 0.06 + 0.94 * p), k);
     }

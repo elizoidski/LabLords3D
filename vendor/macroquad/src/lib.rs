@@ -231,6 +231,11 @@ struct Context {
     update_on: conf::UpdateTrigger,
 
     dropped_files: Vec<DroppedFile>,
+
+    /// Lab Lords 3D: font textures that were replaced this frame
+    old_atlases: Vec<miniquad::TextureId>,
+    /// Lab Lords 3D: the picture at a size of its own (window.rs)
+    picture: window::Picture,
 }
 
 #[derive(Clone)]
@@ -375,6 +380,9 @@ impl Context {
             update_on,
 
             dropped_files: Vec::new(),
+
+            old_atlases: Vec::new(),
+            picture: window::Picture::default(),
         }
     }
 
@@ -406,6 +414,7 @@ impl Context {
         let color = Self::DEFAULT_BG_COLOR;
 
         get_quad_context().clear(Some((color.r, color.g, color.b, color.a)), None, None);
+        window::picture_begin(color);
         self.gl.reset();
     }
 
@@ -417,6 +426,7 @@ impl Context {
         self.ui_context.draw(get_quad_context(), &mut self.gl);
         let screen_mat = self.pixel_perfect_projection_matrix();
         self.gl.draw(get_quad_context(), screen_mat);
+        window::picture_end();
 
         get_quad_context().commit_frame();
 
@@ -441,6 +451,9 @@ impl Context {
         self.quit_requested = false;
 
         self.textures.garbage_collect(get_quad_context());
+        for texture in self.old_atlases.drain(..) {
+            get_quad_context().delete_texture(texture);
+        }
 
         // remove all touches that were Ended or Cancelled
         self.touches.retain(|_, touch| {
@@ -459,9 +472,9 @@ impl Context {
     }
 
     pub(crate) fn pixel_perfect_projection_matrix(&self) -> glam::Mat4 {
-        let (width, height) = miniquad::window::screen_size();
+        let (width, height) = crate::window::screen_size();
 
-        let dpi = miniquad::window::dpi_scale();
+        let dpi = crate::window::screen_dpi_scale();
 
         glam::Mat4::orthographic_rh_gl(0., width / dpi, height / dpi, 0., -1., 1.)
     }
@@ -543,6 +556,7 @@ impl EventHandler for Stage {
     }
 
     fn mouse_motion_event(&mut self, x: f32, y: f32) {
+        let (x, y) = window::to_picture(x, y);
         let context = get_context();
 
         if !context.cursor_grabbed {
@@ -576,6 +590,7 @@ impl EventHandler for Stage {
     }
 
     fn mouse_button_down_event(&mut self, btn: MouseButton, x: f32, y: f32) {
+        let (x, y) = window::to_picture(x, y);
         let context = get_context();
 
         context.mouse_down.insert(btn);
@@ -596,6 +611,7 @@ impl EventHandler for Stage {
     }
 
     fn mouse_button_up_event(&mut self, btn: MouseButton, x: f32, y: f32) {
+        let (x, y) = window::to_picture(x, y);
         let context = get_context();
         //     println!("btn = {}", btn as u32);
         context.mouse_down.remove(&btn);
@@ -620,6 +636,7 @@ impl EventHandler for Stage {
     }
 
     fn mouse_enter_event(&mut self, btn: MouseButton, x: f32, y: f32) {
+        let (x, y) = window::to_picture(x, y);
         let context = get_context();
 
         if !context.cursor_grabbed {
@@ -641,6 +658,8 @@ impl EventHandler for Stage {
     }
 
     fn touch_event(&mut self, phase: TouchPhase, id: u64, x: f32, y: f32) {
+        // (the mouse events made from it below do this themselves)
+        let (px, py) = window::to_picture(x, y);
         let context = get_context();
 
         context.touches.insert(
@@ -648,7 +667,7 @@ impl EventHandler for Stage {
             input::Touch {
                 id,
                 phase: phase.into(),
-                position: Vec2::new(x, y),
+                position: Vec2::new(px, py),
             },
         );
 
@@ -671,7 +690,7 @@ impl EventHandler for Stage {
         context
             .input_events
             .iter_mut()
-            .for_each(|arr| arr.push(MiniquadInputEvent::Touch { phase, id, x, y }));
+            .for_each(|arr| arr.push(MiniquadInputEvent::Touch { phase, id, x: px, y: py }));
 
         if context.update_on.mouse_down {
             miniquad::window::schedule_update();

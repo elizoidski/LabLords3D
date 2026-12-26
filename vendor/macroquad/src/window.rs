@@ -56,19 +56,154 @@ pub unsafe fn get_internal_gl<'a>() -> InternalGlContext<'a> {
 }
 
 pub fn screen_width() -> f32 {
-    let context = get_context();
-    context.screen_width / miniquad::window::dpi_scale()
+    screen_size().0 / screen_dpi_scale()
 }
 
 pub fn screen_height() -> f32 {
-    let context = get_context();
-
-    context.screen_height / miniquad::window::dpi_scale()
+    screen_size().1 / screen_dpi_scale()
 }
 
+/// How many real pixels one unit is.
+///
+/// Lab Lords 3D: in a window smaller than 1280 x 720 everything is laid out as if it were that big and then drawn
+/// smaller, so the panels never run into each other. On a
+/// screen bigger than 1920 x 1080 it all grows instead, so the text stays readable. `set_menu_scale` makes it bigger or
+/// smaller still, as far as the panels allow. Steps of 1/20 keep the number of font sizes down.
 pub fn screen_dpi_scale() -> f32 {
-    miniquad::window::dpi_scale()
+    let (w, h) = screen_size();
+    let room = (w / 1280.0).min(h / 720.0);
+    let small = room.clamp(0.6, 1.0);
+    let fit = small.max((w / 1920.0).min(h / 1080.0).min(2.5));
+    let fit = (fit * get_context().picture.menu).clamp(0.6, room.max(0.6));
+    miniquad::window::dpi_scale() * (fit * 20.0 + 0.001).floor() / 20.0
 }
+
+// ---------- Lab Lords 3D: a picture with a size of its own ----------
+// Everything that would go to the window goes into an off-screen picture instead, and that is put on the window at the
+// end of the frame. With no size set, or the size of the window, nothing is different from stock macroquad.
+
+pub(crate) struct Picture {
+    want: Option<(u32, u32)>,
+    stretch: bool,
+    menu: f32,
+    pub(crate) target: Option<crate::texture::RenderTarget>,
+    copy: Option<crate::material::Material>,
+}
+impl Default for Picture {
+    fn default() -> Picture {
+        Picture { want: None, stretch: false, menu: 1.0, target: None, copy: None }
+    }
+}
+
+/// Draw the picture at this size from the next frame on (None: the size of the window). `stretch` fills the window even
+/// if the shape is different; otherwise there are black bars.
+pub fn set_picture_size(size: Option<(u32, u32)>, stretch: bool) {
+    let p = &mut get_context().picture;
+    (p.want, p.stretch) = (size, stretch);
+}
+
+/// Make everything laid out in units bigger or smaller. 1 is normal.
+pub fn set_menu_scale(k: f32) {
+    get_context().picture.menu = k;
+}
+
+/// The size of the picture in real pixels.
+pub fn screen_size() -> (f32, f32) {
+    match &get_context().picture.target {
+        Some(t) => (t.texture.width(), t.texture.height()),
+        None => miniquad::window::screen_size(),
+    }
+}
+
+/// Where the picture is on the window, in pixels: left, top, width, height.
+fn picture_place(w: f32, h: f32) -> (f32, f32, f32, f32) {
+    let (sw, sh) = miniquad::window::screen_size();
+    if get_context().picture.stretch {
+        return (0.0, 0.0, sw, sh);
+    }
+    let k = (sw / w).min(sh / h);
+    let (dw, dh) = ((w * k).round(), (h * k).round());
+    (((sw - dw) / 2.0).floor(), ((sh - dh) / 2.0).floor(), dw, dh)
+}
+
+/// From a place on the window to one on the picture.
+pub(crate) fn to_picture(x: f32, y: f32) -> (f32, f32) {
+    let Some(t) = &get_context().picture.target else { return (x, y) };
+    let (w, h) = (t.texture.width(), t.texture.height());
+    let (dx, dy, dw, dh) = picture_place(w, h);
+    ((x - dx) / dw * w, (y - dy) / dh * h)
+}
+
+/// Begin drawing to the window, or to the picture that stands in for it.
+pub fn begin_screen_pass(ctx: &mut dyn miniquad::RenderingBackend, action: miniquad::PassAction) {
+    match &get_context().picture.target {
+        Some(t) => ctx.begin_pass(Some(t.render_pass.raw_miniquad_id()), action),
+        None => ctx.begin_default_pass(action),
+    }
+}
+
+pub(crate) fn picture_begin(color: Color) {
+    let (sw, sh) = miniquad::window::screen_size();
+    let p = &mut get_context().picture;
+    let want = p.want.filter(|(w, h)| *w > 0 && *h > 0 && (*w as f32, *h as f32) != (sw, sh));
+    let have = p.target.as_ref().map(|t| (t.texture.width() as u32, t.texture.height() as u32));
+    if want != have {
+        p.target = want.map(|(w, h)| {
+            let t = crate::texture::render_target_ex(w, h, crate::texture::RenderTargetParams { sample_count: 1, depth: true });
+            t.texture.set_filter(miniquad::FilterMode::Linear);
+            t
+        });
+    }
+    if get_context().picture.target.is_some() {
+        let ctx = get_quad_context();
+        begin_screen_pass(ctx, miniquad::PassAction::clear_color(color.r, color.g, color.b, 1.0));
+        ctx.end_render_pass();
+    }
+}
+
+pub(crate) fn picture_end() {
+    // (with the target taken out, everything goes to the window again)
+    let Some(t) = get_context().picture.target.take() else { return };
+    let (sw, sh) = miniquad::window::screen_size();
+    let (x, y, w, h) = picture_place(t.texture.width(), t.texture.height());
+    // its own material, so that nothing see-through in the picture lets the black behind it show
+    let copy = get_context().picture.copy.get_or_insert_with(|| {
+        let source = miniquad::ShaderSource::Glsl { vertex: COPY_VERTEX, fragment: COPY_FRAGMENT };
+        crate::material::load_material(source, Default::default()).expect("picture shader")
+    });
+    let gl = &mut get_context().gl;
+    let ctx = get_quad_context();
+    gl.reset();
+    gl.render_pass(None);
+    gl.viewport(None);
+    gl.depth_test(false);
+    ctx.begin_default_pass(miniquad::PassAction::clear_color(0.0, 0.0, 0.0, 1.0));
+    ctx.end_render_pass();
+    crate::material::gl_use_material(copy);
+    crate::texture::draw_texture_ex(&t.texture, x, y, crate::color::WHITE, crate::texture::DrawTextureParams { dest_size: Some(crate::math::vec2(w, h)), flip_y: true, ..Default::default() });
+    crate::material::gl_use_default_material();
+    get_context().gl.draw(ctx, glam::Mat4::orthographic_rh_gl(0.0, sw, sh, 0.0, -1.0, 1.0));
+    get_context().picture.target = Some(t);
+}
+
+const COPY_VERTEX: &str = r#"#version 100
+attribute vec3 position;
+attribute vec2 texcoord;
+attribute vec4 color0;
+varying highp vec2 uv;
+uniform mat4 Model;
+uniform mat4 Projection;
+void main() {
+    gl_Position = Projection * Model * vec4(position, 1);
+    uv = texcoord;
+}"#;
+const COPY_FRAGMENT: &str = r#"#version 100
+precision highp float;
+varying highp vec2 uv;
+uniform sampler2D Texture;
+void main() {
+    gl_FragColor = vec4(texture2D(Texture, uv).rgb, 1.0);
+}"#;
 
 /// Request the window size to be the given value. This takes DPI into account.
 ///
