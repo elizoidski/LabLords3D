@@ -25,9 +25,9 @@
   <p id="say">Loading the game...</p>
   <p>Best on a computer with a mouse and keyboard.</p>
 </div>
-<script src="gl.js?v=0C09E5F9232D"></script>
-<script src="audio.js?v=0C09E5F9232D"></script>
-<script src="lablords.js?v=0C09E5F9232D"></script>
+<script src="gl.js?v=0CC4198EC346"></script>
+<script src="audio.js?v=0CC4198EC346"></script>
+<script src="lablords.js?v=0CC4198EC346"></script>
 <script>
 "use strict";
 (async function () {
@@ -42,10 +42,10 @@
     canvas.addEventListener("webglcontextlost", () => fail("The graphics stopped working. Reload the page to go on from your last save."));
     window.addEventListener("error", (e) => { if (e.error instanceof WebAssembly.RuntimeError) fail("The game stopped because of an error. Reload the page to go on from your last save."); });
     try {
-        const r = await fetch("lablords.wasm?v=0C09E5F9232D");
+        const r = await fetch("lablords.wasm?v=0CC4198EC346");
         if (!r.ok) throw new Error("HTTP " + r.status);
         // (the real size, since the file arrives compressed)
-        const size = 10071035, parts = [], from = r.body.getReader();
+        const size = 10112492, parts = [], from = r.body.getReader();
         let got = 0;
         for (;;) {
             const { done, value } = await from.read();
