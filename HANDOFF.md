@@ -114,6 +114,7 @@ window and need both `LL_TEST=20` and `LL_SHOT=<folder\prefix>` for the pictures
 | `LL_VIS=12` | Draws each view twice, a hair apart, and lists patches that flicker |
 | `LL_FILM=1` | 40 frames of a crew crossing town |
 | `LL_BLOCKS=1`, `LL_MODELS=1` | Pictures of each new block and of every model |
+| `LL_DELETE=1` | Sells every building at once and plays on for two minutes |
 | `LL_PICK=1` | Simulated clicks on 3D buildings and crew |
 | `LL_PERF=1` | Frame time at several zooms |
 | `LL_SOUNDS=<folder>` | Writes the city sounds as WAV files |
@@ -189,3 +190,10 @@ on an RTX 5070.
 - Far things are drawn with fewer bricks, never hidden: the owner wants the whole world in sight.
 - Tests: `LL_GFX=0`, `1` or `2` picks the level (without it a test runs on the saved level, or Low), `LL_TILES=1` times
   every tile. `LL_PERF` on a fast desktop, whole city in view: High 14 ms, Medium 1.6 ms, Low 1.6 ms.
+
+## Deleting many buildings at once
+
+- `Mode::Delete` in `main.rs`, opened with the trash button or Delete with nothing sellable selected. `marks` holds the
+  marked buildings; `draw_delete` is the side panel. Deleting needs a second press (`confirm_twice`).
+- `Game::sell_value` is the one place that says what can be sold and for how much, `Game::sell_many` sells a set.
+  The Compound, crew and other gangs' buildings are never sold. `LL_DELETE=1` checks it.

@@ -555,6 +555,12 @@ impl App {
                 m.arc(tf.x, tf.y, 42.0, 8.0, 2.9, rgba(pc, 0.95), -std::f32::consts::FRAC_PI_2, tf.p / 100.0, false);
             }
         }
+        if self.mode == Mode::Delete {
+            for e in g.ents.iter().filter(|e| self.marks.contains(&e.id)) {
+                let s = e.rad() + 7.0;
+                m.frame(e.x - s, e.y - s, s * 2.0, s * 2.0, 4.0, 2.9, BAD);
+            }
+        }
         for id in &self.sel {
             let Some(e) = g.get(*id) else { continue };
             if e.is_b() {
@@ -1095,6 +1101,14 @@ impl App {
             let e = &g.ents[i];
             let sel = self.sel.contains(&e.id);
             let top = match e.kind { Kind::B(bt) => if e.done { height(bt) + 14.0 } else { 34.0 }, Kind::U(u) => 30.0 + u.d().r * 2.0 };
+            if self.mode == Mode::Delete && self.marks.contains(&e.id) {
+                let (cx, cy) = v.w2sh(e.x, e.y, G + top * 0.6);
+                let r = (13.0 * v.scale(e.x, e.y)).clamp(5.0, 16.0);
+                draw_circle(cx, cy, r, BAD);
+                let q = r * 0.45;
+                draw_line(cx - q, cy - q, cx + q, cy + q, (r * 0.28).max(1.5), WHITE);
+                draw_line(cx - q, cy + q, cx + q, cy - q, (r * 0.28).max(1.5), WHITE);
+            }
             if sel || e.hp < e.mhp {
                 let k = v.scale(e.x, e.y);
                 let w = if e.is_b() { (e.rad() * 1.7).max(30.0) } else { 30.0 } * k;
@@ -1150,8 +1164,9 @@ impl App {
             if d.boxing {
                 let (x, y) = (d.sx.min(mx), d.sy.min(my));
                 let (w, h) = ((mx - d.sx).abs(), (my - d.sy).abs());
-                draw_rectangle(x, y, w, h, rgba(ACID, 0.08));
-                draw_rectangle_lines(x, y, w, h, 1.5, ACID);
+                let col = if self.mode == Mode::Delete { BAD } else { ACID };
+                draw_rectangle(x, y, w, h, rgba(col, 0.08));
+                draw_rectangle_lines(x, y, w, h, 1.5, col);
             }
         }
     }

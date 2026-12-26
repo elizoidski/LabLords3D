@@ -673,6 +673,32 @@ impl Game {
         id
     }
 
+    /// What the player gets for selling this: all of the price while it is still being built, half per level after.
+    /// None for what is not theirs to sell (crew, other gangs' buildings, the Compound, luxuries).
+    pub fn sell_value(e: &Ent) -> Option<f32> {
+        let bt = e.bt().filter(|b| e.f == 0 && e.hp > 0.0 && !matches!(b, BT::Hq | BT::Lux(_)))?;
+        let cost = bt.d().cost as f32;
+        Some(if e.done { (cost * 0.5 * e.lvl as f32).round() } else { cost })
+    }
+    /// Sell many buildings at once: how many went, and for how much. They come down with one crash between them, and
+    /// leave no ruins.
+    pub fn sell_many(&mut self, ids: &std::collections::HashSet<u32>) -> (usize, f32) {
+        let gone: Vec<(u32, f32, f32, f32, f32)> = self.ents.iter().filter(|e| ids.contains(&e.id)).filter_map(|e| Some((e.id, e.x, e.y, e.bt()?.d().s, Self::sell_value(e)?))).collect();
+        if gone.is_empty() {
+            return (0, 0.0);
+        }
+        let out: std::collections::HashSet<u32> = gone.iter().map(|q| q.0).collect();
+        self.ents.retain(|e| !out.contains(&e.id));
+        self.reindex();
+        for q in gone.iter().take(60) {
+            self.fx.push(Fx::new(FxK::Boom, q.1, q.2, 0.9, q.3, WHITE));
+        }
+        let sum = gone.iter().map(|q| q.4).sum();
+        self.cash[0] += sum;
+        self.sounds.push((Sfx::Boom, gone[0].1, gone[0].2));
+        self.sfx(Sfx::Cash);
+        (gone.len(), sum)
+    }
     pub fn toast(&mut self, s: &str, bad: bool) {
         self.toasts.push((s.to_string(), bad, 0.0));
         if self.toasts.len() > 5 {

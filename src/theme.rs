@@ -480,7 +480,7 @@ impl Ui {
 pub enum Ic {
     Cash, Bag, Flame, Star, Crew, Flag, Land, Home, Bomb, Crown, Note, Voice, Pause, Play, Map, Tower, Tag, Plane, Globe, Shop,
     Gangs, Shield, Aim, Flask, Candles, Eye, Paper, Mast, Gem, Crate, Swords, Drops, Trophy, Chart, Chat, Gear, Cross, Lock,
-    Up, Down, Sun, Moon, Cloud, Rain, Bolt, Fog, Wind, Snow, Dust, Help, Power, Full, Check, Warn, Pin, Wrench,
+    Up, Down, Sun, Moon, Cloud, Rain, Bolt, Fog, Wind, Snow, Dust, Help, Power, Full, Check, Warn, Pin, Wrench, Trash,
 }
 /// The picture for a kind of weather.
 pub fn wx_icon(k: weather::WK, night: bool) -> (Ic, Color) {
@@ -589,6 +589,13 @@ pub fn icon(ic: Ic, cx: f32, cy: f32, s: f32, col: Color) {
             poly(&[(12.0, 2.5), (22.5, 12.4), (1.5, 12.4)], col);
             bx(4.6, 11.8, 14.8, 9.4, 1.0, col);
             bx(9.7, 14.0, 4.6, 7.4, 0.8, cut);
+        }
+        Ic::Trash => {
+            bx(9.0, 2.2, 6.0, 3.4, 1.2, col);
+            bx(3.6, 4.6, 16.8, 3.0, 1.2, col);
+            poly(&[(5.2, 9.2), (18.8, 9.2), (17.4, 21.8), (6.6, 21.8)], col);
+            l(9.4, 11.8, 9.9, 19.2, 1.5, cut);
+            l(14.6, 11.8, 14.1, 19.2, 1.5, cut);
         }
         Ic::Bomb => {
             dot(10.5, 14.2, 7.6, col);

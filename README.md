@@ -65,6 +65,9 @@ If Windows shows "Windows protected your PC", click More info, then Run anyway.
 - Tab / Shift+Tab: build tabs. 1-0: build from the tab (or train units when a trainer is selected).
 - Drag while placing Walls or Spike strips to lay a whole line.
 - U upgrade, Shift+U upgrade all of that type, R repair, Delete sell (full refund if not finished).
+- Delete many at once: the trash button at the top, or Delete with nothing picked. Drag a box over buildings or click them
+  to mark them, double-click for every one of that type on screen, Shift+drag to unmark. Then press Delete (or Backspace)
+  twice, or the red button twice. Esc leaves. Your Compound is never deleted.
 - [ and ] change a Mixing lab's recipe. J sends crew to a planned joint attack.
 - K fuses the selected defense with a matching one next to it.
 - G Empire panel (1-0 switch tabs, 0 = Ops). E laced bomb, Q your leader's special. P pause, M music, N voices, F5 save, F11 fullscreen, Esc close.

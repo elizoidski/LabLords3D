@@ -177,6 +177,8 @@ enum Mode {
     Flask,
     Bomb,
     Land,
+    /// marking buildings to sell them all at once
+    Delete,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum State {
@@ -255,6 +257,8 @@ struct App {
     lot_sel: Option<usize>,
     hit_man: usize,
     emp_scroll: usize,
+    /// buildings marked in delete mode
+    marks: std::collections::HashSet<u32>,
     /// control groups (Ctrl+number saves, Shift+number recalls)
     groups: Vec<Vec<u32>>,
     /// F1 keyboard help overlay
@@ -607,9 +611,40 @@ impl App {
                 self.mode = Mode::None;
                 return;
             }
+            Mode::Delete => {
+                let own = |id: &u32| g.get(*id).is_some_and(|e| Game::sell_value(e).is_some());
+                // crew standing in front of a building do not get in the way
+                let hit = Self::pick(g, &v, sx, sy).filter(own).or_else(|| {
+                    g.ents.iter().find(|e| Game::sell_value(e).is_some() && e.bt().is_some_and(|b| (wx - e.x).abs() <= b.d().s / 2.0 && (wy - e.y).abs() <= b.d().s / 2.0)).map(|e| e.id)
+                });
+                let Some(id) = hit else {
+                    let what = Self::pick(g, &v, sx, sy).and_then(|id| g.get(id)).filter(|e| e.f == 0 && e.is_b()).map(|e| e.name().to_string());
+                    if let Some(n) = what {
+                        g.toast(&format!("The {n} can't be sold."), true);
+                        g.sfx(Sfx::Err);
+                    }
+                    return;
+                };
+                let now = get_time();
+                if self.last_click.1 == id && now - self.last_click.0 < 0.35 {
+                    // double-click: every building of that type on screen
+                    let k = g.get(id).unwrap().kind;
+                    let area = Rect::new(0.0, TOP_H, screen_width() - SIDE_W, screen_height() - TOP_H);
+                    self.marks.extend(g.ents.iter().filter(|e| e.kind == k && Game::sell_value(e).is_some() && area.contains(v.w2s(e.x, e.y).into())).map(|e| e.id));
+                    self.last_click = (0.0, 0);
+                } else {
+                    if !self.marks.remove(&id) {
+                        self.marks.insert(id);
+                    }
+                    self.last_click = (now, id);
+                }
+                g.sfx(Sfx::Click);
+                return;
+            }
             Mode::None => {}
         }
         self.lot_sel = None;
+
         let hit = Self::pick(g, &v, sx, sy);
         if let Some(i) = Self::pick_lot(g, &v, sx, sy).filter(|_| hit.is_none()) {
             if g.lot_owner(i).is_none() && g.is_exp(g.lots[i].1, g.lots[i].2) {
@@ -839,7 +874,7 @@ impl App {
                 d.moved = true;
             }
             if d.moved {
-                if d.btn == MouseButton::Left && self.mode == Mode::None {
+                if d.btn == MouseButton::Left && matches!(self.mode, Mode::None | Mode::Delete) {
                     d.boxing = true;
                 } else if d.btn != MouseButton::Left {
                     self.cx = d.cx - dx / self.z;
@@ -856,6 +891,21 @@ impl App {
                 let v = self.view();
                 let area = Rect::new(sx.min(mx), sy.min(my), (sx - mx).abs(), (sy - my).abs());
                 let g = self.g.as_mut().unwrap();
+                if self.mode == Mode::Delete {
+                    let got = g.ents.iter().filter(|e| Game::sell_value(e).is_some() && area.contains(v.w2s(e.x, e.y).into())).map(|e| e.id);
+                    let n = self.marks.len();
+                    if shift {
+                        got.for_each(|id| {
+                            self.marks.remove(&id);
+                        });
+                    } else {
+                        self.marks.extend(got);
+                    }
+                    if self.marks.len() != n {
+                        g.sfx(Sfx::Click);
+                    }
+                    return;
+                }
                 let got: Vec<u32> = g.ents.iter().filter(|e| e.f == 0 && !e.is_b() && (area.contains(v.w2sh(e.x, e.y, 14.0).into()) || area.contains(v.w2s(e.x, e.y).into()))).map(|e| e.id).collect();
                 if !got.is_empty() {
                     g.sfx(Sfx::Click);
@@ -952,6 +1002,77 @@ impl App {
         }
     }
 
+    /// Start or stop marking buildings to delete. A building that is already picked comes along.
+    pub fn toggle_delete(&mut self) {
+        if self.mode == Mode::Delete {
+            self.mode = Mode::None;
+            return;
+        }
+        let g = self.g.as_ref().unwrap();
+        self.marks = self.sel.iter().copied().filter(|id| g.get(*id).is_some_and(|e| Game::sell_value(e).is_some())).collect();
+        self.mode = Mode::Delete;
+        self.panel = None;
+        self.lot_sel = None;
+        self.sel.clear();
+    }
+    /// The marked buildings, and the buttons to delete them all.
+    fn draw_delete(&mut self, x: f32, mut y: f32, w: f32, rh: f32, step: f32, del: bool) {
+        let ui = &mut self.ui;
+        let g = self.g.as_mut().unwrap();
+        self.marks.retain(|id| g.get(*id).is_some_and(|e| Game::sell_value(e).is_some()));
+        let n = self.marks.len();
+        ui.title("DELETE BUILDINGS", x, y, 15, BAD);
+        if n == 0 {
+            y = ui.wrap("Drag a box over the buildings to delete, or click them one by one. Double-click marks every one of that type on screen.", x, y + 24.0, w, 15, MUTED) + 6.0;
+            if ui.button(Rect::new(x, y, w, rh), "Done (Esc)", true, ACID) {
+                g.sfx(Sfx::Click);
+                self.mode = Mode::None;
+            }
+            return;
+        }
+        let (mut counts, mut kinds, mut sum): (Vec<(&str, i32)>, Vec<Kind>, f32) = (vec![], vec![], 0.0);
+        for e in g.ents.iter().filter(|e| self.marks.contains(&e.id)) {
+            sum += Game::sell_value(e).unwrap_or(0.0);
+            if !kinds.contains(&e.kind) {
+                kinds.push(e.kind);
+            }
+            let nm = e.name();
+            if let Some(c) = counts.iter_mut().find(|c| c.0 == nm) { c.1 += 1 } else { counts.push((nm, 1)) }
+        }
+        counts.sort_by_key(|c| -c.1);
+        let mut s = counts.iter().take(5).map(|(n, c)| format!("{} x {}", c, n)).collect::<Vec<_>>().join(", ");
+        if counts.len() > 5 {
+            s += &format!(" and {} more types", counts.len() - 5);
+        }
+        y = ui.wrap(&s, x, y + 24.0, w, 15, INK) + 4.0;
+        let key = format!("sellmany{n}");
+        let sure = self.confirm.as_ref().is_some_and(|(k, t)| *k == key && get_time() - t < 2.5);
+        let l = if sure { format!("Press again to delete {n}") } else { format!("Delete {n} for +{}", fmt_cash(sum)) };
+        if (ui.button(Rect::new(x, y, w, rh + 6.0), &l, true, BAD) || del) && confirm_twice(&mut self.confirm, &key, g, &format!("delete {} for +{}", if n == 1 { "1 building".to_string() } else { format!("{n} buildings") }, fmt_cash(sum))) {
+            let (n, sum) = g.sell_many(&self.marks);
+            self.marks.clear();
+            g.toast(&format!("Deleted {} building{} for +{}.", n, if n == 1 { "" } else { "s" }, fmt_cash(sum)), false);
+            return;
+        }
+        y += step + 6.0;
+        let same = g.ents.iter().filter(|e| Game::sell_value(e).is_some() && kinds.contains(&e.kind)).count();
+        if ui.button(Rect::new(x, y, w, rh), &if same > n { format!("Mark all {same} of {}", if kinds.len() == 1 { "this type" } else { "these types" }) } else { "All of these types are marked".to_string() }, same > n, ACID) {
+            self.marks.extend(g.ents.iter().filter(|e| Game::sell_value(e).is_some() && kinds.contains(&e.kind)).map(|e| e.id));
+            g.sfx(Sfx::Click);
+        }
+        y += step;
+        let hw = (w - 8.0) / 2.0;
+        if ui.button(Rect::new(x, y, hw, rh), "Unmark all", true, ACID) {
+            self.marks.clear();
+            g.sfx(Sfx::Click);
+        }
+        if ui.button(Rect::new(x + hw + 8.0, y, hw, rh), "Done (Esc)", true, ACID) {
+            self.mode = Mode::None;
+            g.sfx(Sfx::Click);
+        }
+        ui.text("Shift+drag unmarks.", x, y + step + 10.0, 13, MUTED);
+    }
+
     /// What is picked on the map, and everything you can do with it, in a box `ph` tall.
     fn draw_selection(&mut self, x: f32, y: f32, w: f32, ph: f32) {
         theme::card(Rect::new(x, y, w, ph), None);
@@ -960,6 +1081,14 @@ impl App {
         let (rh, step, body) = if small { (27.0, 31.0, 14) } else { (32.0, 37.0, 15) };
         let (x, mut y, w) = (x + 12.0, y + 26.0, w - 24.0);
         let key_act = self.key_act.take();
+        if self.mode == Mode::Delete {
+            // (Backspace too: Chromebooks have no Delete key)
+            return self.draw_delete(x, y, w, rh, step, matches!(key_act, Some(("sell" | "stop", _))));
+        }
+        if matches!(key_act, Some(("sell", _))) && !self.sel.iter().any(|id| self.g.as_ref().and_then(|g| g.get(*id)).is_some_and(|e| Game::sell_value(e).is_some())) {
+            self.toggle_delete();
+            return;
+        }
         let ui = &mut self.ui;
         let g = self.g.as_mut().unwrap();
         self.sel.retain(|id| g.get(*id).is_some());
@@ -1366,8 +1495,7 @@ impl App {
             }
             "sell" if ents[0].f == 0 && ents[0].is_b() && !ents[0].is(BT::Hq) && !matches!(ents[0].bt(), Some(BT::Lux(_))) && (!ents[0].done || confirm_twice(&mut self.confirm, &format!("sell{}", first), g, &format!("sell the {}", ents[0].name()))) => {
                 let e = g.get_mut(first).unwrap();
-                let full = !e.done;
-                let refund = if full { e.bt().unwrap().d().cost as f32 } else { (e.bt().unwrap().d().cost as f32 * 0.5 * e.lvl as f32).round() };
+                let refund = Game::sell_value(e).unwrap_or(0.0);
                 e.hp = 0.0;
                 e.killer = None;
                 g.cash[0] += refund;
@@ -1721,6 +1849,10 @@ async fn main() {
         println!("takeover check: {}", save::takeover_check().map(|_| "ok".to_string()).unwrap_or_else(|e| format!("FAILED {e}")));
         return;
     }
+    if std::env::var("LL_DELETE").is_ok() {
+        println!("delete check: {}", grind::delete_check().map(|_| "ok".to_string()).unwrap_or_else(|e| format!("FAILED {e}")));
+        return;
+    }
     if std::env::var("LL_FOLK").is_ok() {
         match folk::check() {
             Ok(()) => println!("folk ok"),
@@ -1849,6 +1981,7 @@ async fn main() {
         lot_sel: None,
         hit_man: 1,
         emp_scroll: 0,
+        marks: Default::default(),
         groups: vec![vec![]; 10],
         help: false,
         build_lock: true,

@@ -22,13 +22,14 @@ pub const TUT: [TutStep; 10] = [
     TutStep { text: "In the end, you own the WHOLE city, or it owns you. Every gang. Even your friends, eventually. Cold, I know. I'll be around, boss. Behind the laundromat, where it's warm.", done: "", cond: 0 },
 ];
 
-pub const TIPS: [(&str, &str); 16] = [
+pub const TIPS: [(&str, &str); 17] = [
     ("sel_b", "Building picked: U upgrades, R repairs, Delete sells. Shift+U upgrades every one of that type."),
     ("sel_u", "Crew picked: right-click to move or attack. T holds position, V retreats to heal, Alt+right-click just walks."),
     ("place", "Placing: Shift+click to place several. B toggles the build grid. Right-click or Esc cancels."),
     ("raid", "Raid coming! C grabs all your crew, right-click the raiders. E throws a laced bomb from your Compound."),
     ("land", "Land mode: click a block touching yours to buy it. Gold blocks are rich: labs there earn more."),
     ("panel", "Empire panel: number keys switch tabs. Esc or G closes it."),
+    ("delete", "Deleting: a box or a click marks buildings, Shift+drag unmarks. Then press Delete twice, or use the red button."),
     ("mixer", "Mixing lab: [ and ] change what it mixes. Invent your own in Empire > Mix Lab."),
     ("idle", if WEB { "Press . to grab your idle crew, or Alt+1..0 to save a group and Shift+1..0 to recall it." } else { "Press . to grab your idle crew, or Ctrl+1..0 to save a group and Shift+1..0 to recall it." }),
     ("cam", "H jumps home, F centers on what you picked, Space finds your boss. Wheel or Z/X to zoom."),
@@ -341,6 +342,9 @@ impl App {
         }
         if self.mode == Mode::Land {
             self.tip("land");
+        }
+        if self.mode == Mode::Delete {
+            self.tip("delete");
         }
         if self.panel.is_some() {
             self.tip("panel");
