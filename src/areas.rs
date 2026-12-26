@@ -336,6 +336,10 @@ pub fn road_dist(x: f32, y: f32) -> f32 {
             best = best.min((x - q as f32 * ROAD - bend(1, q, y).0).abs());
         }
     }
+    // the outer side of a bend or a dead end is near a road too, though none runs along it
+    if [road(0, i - 1, j), road(0, i, j), road(1, i, j - 1), road(1, i, j)].iter().any(|r| *r != Road::None) {
+        best = best.min((x - i as f32 * ROAD).hypot(y - j as f32 * ROAD));
+    }
     best
 }
 

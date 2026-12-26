@@ -5,6 +5,19 @@ Pick one of six leaders, run one crime empire built on 38 drug labs across five 
 invent your own street variants, cut deals, sell on the dark web, launder the money, keep the police off your
 back, and take the whole city from six rival gangs, allies included. There is no story.
 
+## v3.1: Everybody Moves
+- **Display settings (F4, the menu or the pause menu).** Pick a resolution from a list or type your own (800 x 450 up to 7680 x 4320), and keep
+  its shape with black bars or stretch it. The sharpness of the 3D picture, smooth edges, the size of the menus and V-sync are set on their own.
+  Everything is remembered, in `LabLords3D.display` next to the game. Delete that file to go back to normal.
+- Full screen on Windows is new: it uses the screen the game is on, puts the window back where it was, and draws at the screen's real size, also with
+  Windows scaling on. If the picture still flickers or tears in full screen, turn on **Compatible full screen** (F4), try a lower resolution, or turn
+  smooth edges off.
+- Characters have knees, elbows and a waist. They walk, wind up and hit, take the kick of a gun, lean into a turn, look around, stretch, check their
+  phone and wave when there is nothing to do, cheer when a rival falls, and go down when they lose. People in the street run from a fight with their
+  hands up. Motorbikes roll and lean.
+- New: Beaker the lab cat, who follows your leader. Press Y and your crew dances. Fireworks when a rival gang falls. F12 saves a picture (Windows).
+  And every third night something flies over the city.
+
 ## v3: The Living World
 - The map is now a natural world: a big dense city in the center, with mountains, forests, a canyon, farms, a swamp, a lake, a
   beach and a river around it. 31 named areas. You start on a large empty plot outside the city and buy land toward it.
@@ -52,8 +65,10 @@ that computer: clearing the site's data deletes it, and it is separate from the 
 group, because browsers keep Ctrl+number for their tabs.
 
 ## Play on Windows
-Double-click `LabLords3D.exe` (Windows 10/11, no install). F11 toggles fullscreen. Save with F5 or from the pause menu, then press Continue in the main menu. There is one slot: each save replaces the last, and the game never saves by itself. The slot is the file `LabLords3D.save` next to the game.
+Double-click `LabLords3D.exe` (Windows 10/11, no install). F11 toggles fullscreen, F4 opens the display settings (resolution and more). Save with F5 or from the pause menu, then press Continue in the main menu. Each save replaces the last. The game also saves by itself every three minutes of play, in a slot of its own, so it never replaces your save. Continue goes on with the newer of the two, and the other has its own button. The slots are the files `LabLords3D.save` and `LabLords3D.auto.save` next to the game.
 If Windows shows "Windows protected your PC", click More info, then Run anyway.
+
+With Discord open, the Windows version shows your city, act, leader and time played on your Discord profile (you can turn activity sharing off in Discord's settings). Without Discord nothing changes.
 
 ## Controls (press F1 in game for the full list)
 - Left click: select. Drag: box-select. Shift: add to selection. Right click: move / attack / rally.
@@ -70,7 +85,7 @@ If Windows shows "Windows protected your PC", click More info, then Run anyway.
   twice, or the red button twice. Esc leaves. Your Compound is never deleted.
 - [ and ] change a Mixing lab's recipe. J sends crew to a planned joint attack.
 - K fuses the selected defense with a matching one next to it.
-- G Empire panel (1-0 switch tabs, 0 = Ops). E laced bomb, Q your leader's special. P pause, M music, N voices, F5 save, F11 fullscreen, Esc close.
+- G Empire panel (1-0 switch tabs, 0 = Ops). E laced bomb, Q your leader's special. P pause, M music, N voices, F5 save, F4 display settings, F11 fullscreen, F12 picture, Y dance, Esc close.
 - B build lock (on by default): buildings snap to a grid and line up edge to edge with yours.
 - L land mode: click a city block next to yours to buy it. 1-4 pick an option when an event pops up, Space continues.
 

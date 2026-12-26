@@ -230,7 +230,7 @@ impl MagicSnapshotter {
             ctx.draw(0, 6, 1);
             ctx.end_render_pass();
         } else {
-            let (screen_width, screen_height) = miniquad::window::screen_size();
+            let (screen_width, screen_height) = crate::window::screen_size();
             if self.screen_texture.is_none()
                 || self
                     .screen_texture
@@ -655,7 +655,7 @@ impl QuadGl {
         if let Some(current_pass) = self.state.render_pass {
             ctx.begin_pass(Some(current_pass), clear);
         } else {
-            ctx.begin_default_pass(clear);
+            crate::window::begin_screen_pass(ctx, clear);
         }
         ctx.end_render_pass();
 
@@ -700,7 +700,7 @@ impl QuadGl {
         }
         assert_eq!(self.draw_calls_bindings.len(), self.draw_calls.len());
 
-        let (screen_width, screen_height) = miniquad::window::screen_size();
+        let (screen_width, screen_height) = crate::window::screen_size();
         let time = (miniquad::date::now() - self.start_time) as f32;
         let time = glam::vec4(time, time.sin(), time.cos(), 0.);
 
@@ -725,7 +725,7 @@ impl QuadGl {
             if let Some(render_pass) = dc.render_pass {
                 ctx.begin_pass(Some(render_pass), PassAction::Nothing);
             } else {
-                ctx.begin_default_pass(PassAction::Nothing);
+                crate::window::begin_screen_pass(ctx, PassAction::Nothing);
             }
 
             ctx.buffer_update(
@@ -844,12 +844,8 @@ impl QuadGl {
     }
 
     pub fn get_viewport(&self) -> (i32, i32, i32, i32) {
-        self.state.viewport.unwrap_or((
-            0,
-            0,
-            crate::window::screen_width() as _,
-            crate::window::screen_height() as _,
-        ))
+        let (w, h) = crate::window::screen_size();
+        self.state.viewport.unwrap_or((0, 0, w as _, h as _))
     }
 
     pub fn push_model_matrix(&mut self, matrix: glam::Mat4) {

@@ -4,6 +4,17 @@ use macroquad::prelude::*;
 use macroquad::rand::gen_range;
 use std::collections::HashMap;
 
+/// Crew who just went down, for the drawing only (not in the saved game).
+pub struct Fallen {
+    pub ut: UT,
+    pub f: usize,
+    pub id: u32,
+    pub x: f32,
+    pub y: f32,
+    pub ang: f32,
+    pub t: f32,
+}
+pub static FALLEN: std::sync::Mutex<Vec<Fallen>> = std::sync::Mutex::new(Vec::new());
 /// Burn marks and rubble where buildings fell: (x, y, size, game time). Looks only, no gameplay.
 pub static SCARS: std::sync::Mutex<Vec<(f32, f32, f32, f32)>> = std::sync::Mutex::new(Vec::new());
 
@@ -2325,6 +2336,13 @@ impl Game {
                 }
                 Kind::U(ut) => {
                     self.fx.push(Fx::new(FxK::Die, e.x, e.y, 0.5, 0.0, FAC[e.f].c));
+                    if let Ok(mut v) = FALLEN.lock() {
+                        v.retain(|d| d.t <= self.t && self.t - d.t < 4.0);
+                        if v.len() > 60 {
+                            v.remove(0);
+                        }
+                        v.push(Fallen { ut, f: e.f, id: e.id, x: e.x, y: e.y, ang: e.ang, t: self.t });
+                    }
                     if e.f != 0 && k == Some(0) {
                         self.st.kills += 1;
                         if e.f == POL && e.role == Role::Raid && self.police_raiding() == 0 {

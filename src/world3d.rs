@@ -23,10 +23,34 @@ pub struct Scene {
     lists: (Vec<Vertex>, Vec<Vertex>),
     count: u32,
     rest: (Option<(BT, (f32, f32))>, f64),
+    /// rivals left the last time we looked, and when the last one went down
+    pub foes: usize,
+    cheer: f32,
+    /// fights of the last few seconds: where, and when the last blow or shot fell
+    scare: Vec<(f32, f32, f32)>,
+    cat: crate::quirks::Cat,
+    /// a rival fell while you looked here: fireworks
+    show: (f32, f32),
+    /// who dances because you asked (key Y), and since when
+    pub party: (Vec<u32>, f32),
+}
+
+/// How long a dance lasts.
+const PARTY: f32 = 8.0;
+/// How long somebody lies on the ground.
+const DOWN: f32 = 3.2;
+
+/// What idle crew member `id` does at this moment, if anything, and how far along it is.
+fn pastime(id: u32, t: f32) -> (u8, f32) {
+    let t = t + id as f32 * 3.7;
+    let (slot, into) = ((t / 11.0) as i32, t % 11.0);
+    let (r, long) = (hsh(id as i32, slot, 4), 3.0);
+    let what = if r < 0.14 { STRETCH } else if r < 0.28 { PHONE } else if r < 0.36 { DANCE } else if r < 0.42 { WAVE } else { 0 };
+    if into < long { (what, into / long) } else { (0, 0.0) }
 }
 impl Scene {
     pub fn new(studs: Texture2D) -> Scene {
-        Scene { studs, sink: HashMap::new(), fog: vec![], cars: crate::life::fleet(), poses: Default::default(), horn: None, last: 0.0, low: None, lists: Default::default(), count: 0, rest: (None, 0.0) }
+        Scene { studs, sink: HashMap::new(), fog: vec![], cars: crate::life::fleet(), poses: Default::default(), horn: None, last: 0.0, low: None, lists: Default::default(), count: 0, rest: (None, 0.0), foes: 0, cheer: -99.0, scare: vec![], cat: Default::default(), show: (0.0, 0.0), party: (vec![], -99.0) }
     }
 }
 
@@ -36,6 +60,9 @@ impl Scene {
         self.fog.clear();
         self.sink.clear();
         self.poses.clear();
+        // (another city has other rivals: nobody has just fallen)
+        (self.foes, self.cheer) = (0, -99.0);
+        FALLEN.lock().unwrap().clear();
         if let Some(l) = &mut self.low {
             l.clear();
         }
@@ -410,6 +437,7 @@ impl App {
         m.flash(flash);
         m.scenery = true;
         let mut tiles = vec![];
+        let mut gaps = vec![];
         if low {
             // a building being placed clears its spot once the mouse rests
             if self.scene.rest.0 != ghost {
@@ -425,18 +453,50 @@ impl App {
                 l.measure(&v, &crate::low::Now { taken: &g.folk.taken, decor: &self.decor, night: m.night, snow: g.wx.snow });
             }
             tiles = l.update(&v, &crate::low::Now { taken: &g.folk.taken, decor: &self.decor, night: m.night, snow: g.wx.snow });
+            gaps = l.gaps.clone();
+            for &(i, j) in &gaps {
+                let n = crate::low::TILE;
+                crate::land::stand_in(&mut m, Rect::new(i as f32 * n, j as f32 * n, n, n), t);
+            }
         } else {
             // give the tiles' memory back
             self.scene.low = None;
             crate::land::terrain(&mut m, wr, t, lod);
         }
-        let mut city = City { solid: vec![], hot: vec![], eye, sink: &mut self.scene.sink, dt, t, lod, taken: &g.folk.taken, wet: g.wx.wet, snow: g.wx.snow, rec: None };
+        let foes = (1..NG).filter(|&f| f != POL && g.alive[f]).count();
+        if foes < self.scene.foes && g.alive[0] {
+            self.scene.cheer = self.t;
+            self.scene.show = (self.cx, self.cy);
+        }
+        self.scene.foes = foes;
+        // where shots were fired just now
+        let scare: Vec<(f32, f32)> = g.ents.iter().filter(|e| e.flash > 0.0 || e.swing > 0.0).map(|e| (e.x, e.y)).collect();
+        let now = self.t;
+        self.scene.scare.retain(|s| (0.0..5.0).contains(&(now - s.2)));
+        for (x, y) in scare {
+            match self.scene.scare.iter_mut().find(|s| (s.0 - x).hypot(s.1 - y) < 60.0) {
+                Some(s) => s.2 = now,
+                None => self.scene.scare.push((x, y, now)),
+            }
+        }
+        let scare = self.scene.scare.iter().map(|s| (s.0, s.1)).collect();
+        let mut city = City { scare, solid: vec![], hot: vec![], eye, sink: &mut self.scene.sink, dt, t, lod, taken: &g.folk.taken, wet: g.wx.wet, snow: g.wx.snow, rec: None };
         for &(bx, by) in &blocks {
             let area = Rect::new(bx as f32 * ROAD - 40.0, by as f32 * ROAD - 340.0, ROAD + 80.0, ROAD + 380.0);
             let wide = Rect::new(area.x - 170.0, area.y, area.w + 340.0, area.h);
             city.solid = solid.iter().copied().filter(|r| r.overlaps(&wide)).collect();
             city.hot = hot.iter().copied().filter(|p| wide.contains(vec2(p.0, p.1))).collect();
             if low {
+                if gaps.contains(&(bx.div_euclid(2), by.div_euclid(2))) {
+                    city.streets(&mut m, bx, by);
+                    crate::land::roads(&mut m, bx, by, 0);
+                    if crate::areas::is_city(bx, by) && !crate::areas::river_block(bx, by) {
+                        let lot = crate::kit::mix(c(0x8a8f94), c(crate::hud::DISTRICT[crate::areas::area_of(bx, by)]), 0.2);
+                        // under it all, for the streets that a big block closes
+                        m.ground(bx as f32 * ROAD, by as f32 * ROAD, ROAD, ROAD, -1.5, lot, false, 200.0);
+                        m.ground(bx as f32 * ROAD + 22.0, by as f32 * ROAD + 22.0, 356.0, 356.0, 2.0, lot, false, 178.0);
+                    }
+                }
                 if lod > 0 && crate::areas::is_city(bx, by) {
                     city.peds(&mut m, bx, by);
                 }
@@ -502,7 +562,7 @@ impl App {
         }
         for &i in list.iter().filter(|&&i| !g.ents[i].is_b()) {
             let e = &g.ents[i];
-            self.scene.poses.follow(e.id, e.x, e.y, e.ang, e.walk, dt, t, &boxes);
+            self.scene.poses.follow(e.id, e.x, e.y, e.ang, e.walk, e.tg != 0 || e.flash > 0.0 || e.swing > 0.0, dt, t, &boxes);
         }
         let pos = |e: &Ent| self.scene.poses.get(e.id).map(|p| (p.x, p.y)).unwrap_or((e.x, e.y));
 
@@ -665,6 +725,7 @@ impl App {
             }
         }
         let crew = (m.v.len(), m.a.len());
+        let dancing = (0.0..PARTY).contains(&(self.t - self.scene.party.1));
         for &i in &list {
             let e = &g.ents[i];
             let Kind::U(ut) = e.kind else { continue };
@@ -673,7 +734,9 @@ impl App {
             m.alpha = if e.op { 0.55 } else { 1.0 };
             let hurt = 0.12 - (g.t - e.hit_t).min(0.12);
             m.tint = (hurt / 0.12 * 0.75, WHITE);
-            let bob = (e.walk * 0.22).sin().abs() * 0.8 * p.run;
+            let bike = ut == UT::Biker;
+            // (people rise and sink by themselves, see blocky::figure)
+            let bob = if bike { (e.walk * 0.5).sin().abs() * 0.7 * p.run } else { 0.0 };
             // standing around: breathe, shift about and look over a shoulder now and then
             let idle = (1.0 - p.run) * if e.tg == 0 && e.flash <= 0.0 && e.swing <= 0.0 { 1.0 } else { 0.0 };
             let s = e.id as f32 * 1.7;
@@ -686,9 +749,52 @@ impl App {
                     puff(&mut m, p.x - p.ang.cos() * d, p.y - p.ang.sin() * d, G + lift(p.x, p.y) + 2.0 + k * 6.0, 2.0 + k * 5.0, k * 3.0, Color::new(0.62, 0.6, 0.58, 0.32 * (1.0 - k) * p.run), Mat::Plain);
                 }
             }
-            unit(&mut m, &scl_h(&yaw(&at(p.x, p.y, G + bob + lift(p.x, p.y)), p.ang + look), rise), ut, e.f, &UnitLook { ang: p.ang, walk: e.walk, run: p.run, flash: e.flash, swing: e.swing, rank: e.rank(), hurt }, t, e.id);
+            // your crew cheers when a rival goes down; with nothing to do, people find something now and then
+            let cheer = self.t - self.scene.cheer;
+            let act = if e.f == 0 && (0.0..3.4).contains(&cheer) && p.alert < 0.3 && !bike {
+                (CHEER, cheer / 3.4)
+            } else if dancing && p.calm > 0.3 && !bike && self.scene.party.0.contains(&e.id) {
+                (DANCE, (self.t - self.scene.party.1) / PARTY)
+            } else if p.calm > 4.0 && !bike && !e.op {
+                pastime(e.id, t)
+            } else {
+                (0, 0.0)
+            };
+            let stand = yaw(&at(p.x, p.y, G + bob + lift(p.x, p.y)), p.ang + if bike { look } else { 0.0 });
+            // into the bend, bikes above all
+            let stand = roll(&stand, (p.turn * p.run * if bike { 0.13 } else { 0.04 }).clamp(-0.45, 0.45));
+            unit(&mut m, &scl_h(&stand, rise), ut, e.f, &UnitLook { ang: p.ang, walk: e.walk, run: p.run, flash: e.flash, swing: e.swing, rank: e.rank(), hurt, look: look * 1.6, alert: p.alert, act }, t, e.id);
             m.alpha = 1.0;
             m.tint = (0.0, WHITE);
+        }
+
+        // the cat, if your leader is about
+        let boss = g.hero().map(|h| (h.x, h.y, h.ang));
+        self.scene.cat.tick(boss, dt);
+        self.scene.cat.draw(&mut m, t, dancing);
+        let age = self.t - self.scene.cheer;
+        if (0.0..crate::quirks::SHOW).contains(&age) {
+            crate::quirks::fireworks(&mut m, self.scene.show.0, self.scene.show.1, age);
+        }
+
+        // whoever just went down: over they go, a moment on the ground, then gone
+        for d in FALLEN.lock().unwrap().iter() {
+            let age = g.t - d.t;
+            if !(0.0..DOWN).contains(&age) || !inside(d.x, d.y, 30.0) || !g.is_exp(d.x, d.y) {
+                continue;
+            }
+            let bike = d.ut == UT::Biker;
+            let k = (age / 0.42).min(1.0);
+            // faster and faster, with one small bounce
+            let over = k * k * 1.5 - if (0.42..0.62).contains(&age) { ((age - 0.42) / 0.2 * 3.14).sin() * 0.12 } else { 0.0 };
+            let q = at(d.x, d.y, G + lift(d.x, d.y) + 3.0 * k);
+            let q = yaw(&q, d.ang + (hsh(d.id as i32, 1, 9) - 0.5) * k);
+            let q = if bike { roll(&q, over) } else { pitch(&q, over) };
+            let a = ((DOWN - age) / 0.8).clamp(0.0, 1.0);
+            m.disc(d.x, d.y, 14.0, 2.65, Color::new(0.0, 0.0, 0.0, 0.4 * a), true);
+            m.alpha = a;
+            unit(&mut m, &q, d.ut, d.f, &UnitLook { ang: d.ang, walk: 3.0, run: 0.35 * (1.0 - k), flash: 0.0, swing: 0.0, rank: 0, hurt: 0.0, look: 0.0, alert: 0.0, act: (LIMP, 0.5) }, t, d.id);
+            m.alpha = 1.0;
         }
 
         // the captain and his officers beside their cars
@@ -705,7 +811,7 @@ impl App {
                 let walk = (o.to.1 - o.from.1).atan2(o.to.0 - o.from.0) + if cv.phase == 3 { std::f32::consts::PI } else { 0.0 };
                 let a = if run > 0.0 { walk } else { (cv.hq.1 - y).atan2(cv.hq.0 - x) + 0.25 * (t * 0.5 + s).sin() };
                 m.disc(x, y, 13.0, 2.65, Color::new(0.0, 0.0, 0.0, 0.45), true);
-                unit(&mut m, &yaw(&at(x, y, G), a), o.ut, POL, &UnitLook { ang: a, walk: t * 60.0 + s, run, flash: 0.0, swing: 0.0, rank: 0, hurt: 0.0 }, t, 9000 + i as u32);
+                unit(&mut m, &yaw(&at(x, y, G), a), o.ut, POL, &UnitLook { ang: a, walk: t * 60.0 + s, run, flash: 0.0, swing: 0.0, rank: 0, hurt: 0.0, look: 0.0, alert: 1.0, act: (0, 0.0) }, t, 9000 + i as u32);
             }
         }
 
@@ -930,6 +1036,7 @@ impl App {
         // ---------- in the sky ----------
         if z < 1.5 {
             crate::more::sky(&mut m, wr, t);
+            crate::quirks::visitor(&mut m, wr, t, crate::hud::day_time(g.t).1);
             if let Some((hx, hy)) = chop {
                 crate::more::chopper(&mut m, hx, hy, t);
             }

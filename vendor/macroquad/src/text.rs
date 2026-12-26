@@ -158,7 +158,7 @@ impl Font {
     ) -> TextDimensions {
         let text = text.as_ref();
 
-        let dpi_scaling = miniquad::window::dpi_scale();
+        let dpi_scaling = crate::window::screen_dpi_scale();
         let font_size = (font_size as f32 * dpi_scaling).ceil() as u16;
 
         let mut width = 0.0;
@@ -336,7 +336,7 @@ pub fn draw_text_ex(text: impl AsRef<str>, x: f32, y: f32, params: TextParams) -
         .font
         .unwrap_or(&get_context().fonts_storage.default_font);
 
-    let dpi_scaling = miniquad::window::dpi_scale();
+    let dpi_scaling = crate::window::screen_dpi_scale();
 
     let rot = params.rotation;
     let font_scale_x = params.font_scale * params.font_scale_aspect;
@@ -643,7 +643,7 @@ pub fn set_default_font(font: Font) {
 /// looks good in currently active camera
 pub fn camera_font_scale(world_font_size: f32) -> (u16, f32, f32) {
     let context = get_context();
-    let (scr_w, scr_h) = miniquad::window::screen_size();
+    let (scr_w, scr_h) = crate::window::screen_size();
     let cam_space = context
         .projection_matrix()
         .inverse()

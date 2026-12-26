@@ -344,7 +344,10 @@ fn fold(i: i32, j: i32) -> usize {
     let ii = if i > n && shape().w[jj * NV + n as usize] > 0.0 { n } else { m(i) } as usize;
     jj * NV + ii
 }
+#[cfg_attr(feature = "clip", track_caller)]
 fn quad(m: &mut M, p: [Vec3; 4], col: [[u8; 4]; 4], studs: bool) {
+    #[cfg(feature = "clip")]
+    crate::clip::note(p, col[0]);
     let list = if col.iter().any(|c| c[3] < 255) { &mut m.a } else { &mut m.v };
     for i in 0..4 {
         let uv = if studs { vec2(p[i].x / 9.0, p[i].z / 9.0) } else { vec2(0.02, 0.02) };
@@ -380,6 +383,40 @@ pub fn tile(m: &mut M, r: Rect, t: f32, lod: u8) {
     ground_mesh(m, k, t, lod, (n(r.y), n(r.y + r.h)), |_| (a, b));
     beyond(m, t, lod, |x, y, _| r.contains(vec2(x, y)));
 }
+/// Bare ground for a tile that is not made yet, so a jump across the map never shows a black hole.
+pub fn stand_in(m: &mut M, r: Rect, t: f32) {
+    let n = |v: f32| ((v + EDGE) / (RES * 4.0)).round() as i32;
+    let (a, b) = (n(r.x), n(r.x + r.w));
+    ground_mesh(m, 4, t, 0, (n(r.y), n(r.y + r.h)), |_| (a, b));
+}
+/// Would a square of `k` steps bury a road that runs through it, if it were drawn as one flat piece?
+fn rough(i: i32, j: i32, k: i32) -> bool {
+    static ROUGH: OnceLock<[Vec<bool>; 2]> = OnceLock::new();
+    let n = NV as i32 - 1;
+    let (x, y) = (i * k, j * k);
+    if k < 2 || x < 0 || y < 0 || x + k > n || y + k > n {
+        return false;
+    }
+    let of = |k: i32| {
+        let s = shape();
+        let m = n / k;
+        fill((m * m) as usize, false, move |at| {
+            let (x, y) = (at as i32 % m * k, at as i32 / m * k);
+            let g = |a: i32, b: i32| ((y + b) * NV as i32 + x + a) as usize;
+            let c = [(0, 0), (k, 0), (0, k), (k, k)].map(|(a, b)| s.g[g(a, b)]);
+            (0..=k).any(|b| {
+                (0..=k).any(|a| {
+                    let (u, v) = (a as f32 / k as f32, b as f32 / k as f32);
+                    let flat = (c[0] * (1.0 - u) + c[1] * u) * (1.0 - v) + (c[2] * (1.0 - u) + c[3] * u) * v;
+                    let q = g(a, b);
+                    s.rd[q] < 34.0 && flat - s.g[q] > 0.2
+                })
+            })
+        })
+    };
+    let m = n / k;
+    x / k < m && y / k < m && ROUGH.get_or_init(|| [of(2), of(4)])[(k > 2) as usize][(y / k * m + x / k) as usize]
+}
 /// Ground and water in squares of `k` steps, for some rows and the columns `span` gives for each.
 fn ground_mesh(m: &mut M, k: i32, t: f32, lod: u8, (j0, j1): (i32, i32), span: impl Fn(i32) -> (i32, i32)) {
     let (s, p) = (shape(), paint());
@@ -401,6 +438,7 @@ fn ground_mesh(m: &mut M, k: i32, t: f32, lod: u8, (j0, j1): (i32, i32), span: i
         let w = [(0, 0), (1, 0), (1, 1), (0, 1)].map(|(a, b)| s.w[fold((i + a) * k, (j + b) * k)]);
         k > 1 && w.iter().any(|&w| w > -32.0) && w.iter().any(|&w| w < 40.0)
     };
+    let split = |i: i32, j: i32| shore(i, j) || rough(i, j, k);
     let fine = |i: i32, j: i32| {
         let q = fold(i, j);
         (vec3(i as f32 * RES - EDGE, s.g[q], j as f32 * RES - EDGE), q)
@@ -422,9 +460,11 @@ fn ground_mesh(m: &mut M, k: i32, t: f32, lod: u8, (j0, j1): (i32, i32), span: i
                 continue;
             }
             let v = [&top[o], &top[o + 1], &low[n + 1], &low[n]];
-            if shore(i, j) {
+            if split(i, j) {
+                // beside a road the colours stay those of the big square, so it blends in with the ones around it
+                let plain = !shore(i, j);
                 // sides shared with a coarse square stay straight, so no gap opens between the two
-                let flat = [!shore(i, j - 1), !shore(i + 1, j), !shore(i, j + 1), !shore(i - 1, j)];
+                let flat = [!split(i, j - 1), !split(i + 1, j), !split(i, j + 1), !split(i - 1, j)];
                 let point = |a: i32, b: i32| {
                     let (mut p0, q) = fine(i * k + a, j * k + b);
                     let (u, w) = (a as f32 / k as f32, b as f32 / k as f32);
@@ -438,6 +478,13 @@ fn ground_mesh(m: &mut M, k: i32, t: f32, lod: u8, (j0, j1): (i32, i32), span: i
                     } else if a == 0 && flat[3] {
                         p0.y = side(3, 1.0 - w);
                     }
+                    if plain {
+                        let mix = |e: usize| {
+                            let c = |n: usize| v[n].2[e] as f32;
+                            ((c(0) * (1.0 - u) + c(1) * u) * (1.0 - w) + (c(3) * (1.0 - u) + c(2) * u) * w) as u8
+                        };
+                        return (p0, [mix(0), mix(1), mix(2), 255]);
+                    }
                     (p0, m.paint(p0, color3(p.land[q]), s.n[q]))
                 };
                 let net: Vec<(Vec3, [u8; 4])> = (0..=k).flat_map(|b| (0..=k).map(move |a| (a, b))).map(|(a, b)| point(a, b)).collect();
@@ -448,7 +495,7 @@ fn ground_mesh(m: &mut M, k: i32, t: f32, lod: u8, (j0, j1): (i32, i32), span: i
                         if c.iter().any(|v| v.0.y < WET + 0.4) {
                             pools.push((i * k + a, j * k + b, 1));
                         }
-                        quad(m, c.map(|v| v.0), c.map(|v| v.1), false);
+                        quad(m, c.map(|v| v.0), c.map(|v| v.1), lod > 0 && c.iter().all(|v| v.0.y > WET + 0.4));
                     }
                 }
                 continue;
@@ -679,7 +726,16 @@ pub fn roads(m: &mut M, bx: i32, by: i32, lod: u8) {
                 continue;
             }
             let ang = if axis == 0 { sl.atan() } else { PI / 2.0 - sl.atan() };
-            bridge(m, &yaw(&at(x, y, 0.0), ang), len + 0.6, q, dirt, lod);
+            // leave the railing open where another road joins, and do not lay a track's planks across a crossing
+            let mut open = [false; 2];
+            if (q == 0 && e0 > 0.0) || (q == 15 && e1 > 0.0) {
+                if dirt {
+                    continue;
+                }
+                let a = if q == 0 { arms(bx, by) } else if axis == 0 { arms(bx + 1, by) } else { arms(bx, by + 1) };
+                open = if axis == 0 { [wild(a[2]), wild(a[3])] } else { [wild(a[1]), wild(a[0])] };
+            }
+            bridge(m, &yaw(&at(x, y, 0.0), ang), len + 0.6, q, dirt, lod, open);
         }
     }
     // the crossing in the corner of the block
@@ -688,16 +744,17 @@ pub fn roads(m: &mut M, bx: i32, by: i32, lod: u8) {
     let (x, y) = (bx as f32 * ROAD, by as f32 * ROAD);
     if h && v && !is_street(bx, by) {
         let paved = a.contains(&Road::Country);
-        let col = if paved { tar } else { climate(c(0x9c7e52), AK::Mine, b) };
-        let mut put = |p: [(f32, f32); 4]| {
-            let q = p.map(|p| vec3(x + p.0, 1.55, y + p.1));
+        let mud = climate(c(0x9c7e52), AK::Mine, b);
+        let mut put = |p: [(f32, f32); 4], h: f32, col: Color| {
+            let q = p.map(|p| vec3(x + p.0, h, y + p.1));
             let cs = q.map(|q| m.paint(q, col, Vec3::Y));
             quad(m, q, cs, false);
         };
-        put([(-20.0, -20.0), (20.0, -20.0), (20.0, 20.0), (-20.0, 20.0)]);
+        put([(-20.4, -20.4), (20.4, -20.4), (20.4, 20.4), (-20.4, 20.4)], 1.7, if paved { tar } else { mud });
         for (sx, sy, p, q) in [(-1.0, -1.0, 0, 2), (1.0, -1.0, 1, 2), (1.0, 1.0, 1, 3), (-1.0, 1.0, 0, 3)] {
             if wild(a[p]) && wild(a[q]) {
-                put([(sx * 20.0, sy * 20.0), (sx * 38.0, sy * 20.0), (sx * 27.0, sy * 27.0), (sx * 20.0, sy * 38.0)]);
+                let col = if a[p] == Road::Country && a[q] == Road::Country { tar } else { mud };
+                put([(sx * 20.0, sy * 20.0), (sx * 38.0, sy * 20.0), (sx * 27.0, sy * 27.0), (sx * 20.0, sy * 38.0)], 1.45, col);
             }
         }
         if lod > 0 {
@@ -711,10 +768,13 @@ pub fn roads(m: &mut M, bx: i32, by: i32, lod: u8) {
         }
     }
 }
-fn bridge(m: &mut M, t: &T, len: f32, q: i32, wood: bool, lod: u8) {
+fn bridge(m: &mut M, t: &T, len: f32, q: i32, wood: bool, lod: u8, open: [bool; 2]) {
     let (side, rail_c) = if wood { (c(0x6a4c30), c(0x8a6540)) } else { (c(0x8e8a80), c(0xb4afa2)) };
     for s in [-1.0, 1.0] {
         let o = s * if wood { 16.0 } else { 20.8 };
+        if open[(s > 0.0) as usize] {
+            continue;
+        }
         m.b(t, 0.0, o, -4.4, len, 2.4, 6.6, side);
         if wood {
             m.b(t, 0.0, o, 9.0, len, 1.4, 1.6, rail_c);
@@ -1383,7 +1443,7 @@ fn grow(m: &mut M, o: &Item, time: f32, lod: u8, low: bool) {
             let f = c([0xe23a2c, 0xf08a24, 0xffe0ee, 0xf4d83a][kind]);
             for j in 0..if far { 2 } else { 7 } {
                 let a = j as f32 * 0.9 + 0.4;
-                m.b(&t, a.cos() * s * 0.88, a.sin() * s * 0.88, s * (1.0 + (j % 3) as f32 * 0.3), s * 0.26, s * 0.26, s * 0.26, f);
+                m.b(&t, a.cos() * s * 0.92, a.sin() * s * 0.92, s * (1.0 + (j % 3) as f32 * 0.3), s * 0.26, s * 0.26, s * 0.26, f);
             }
         }
         K::Cypress => {
@@ -1431,7 +1491,7 @@ fn grow(m: &mut M, o: &Item, time: f32, lod: u8, low: bool) {
         K::Bush => {
             let g = if o.snow { mixc(leaf(b, r), ice, 0.7) } else { leaf(b, r) };
             m.s(&t, 0.0, 0.0, 0.0, s * 1.5, s * 1.2, s * 0.8, g);
-            m.s(&t, s * 0.4, s * 0.2, s * 0.5, s * 0.8, s * 0.8, s * 0.6, lighten(g, 0.07));
+            m.s(&t, s * 0.4, s * 0.25, s * 0.5, s * 0.8, s * 0.8, s * 0.6, lighten(g, 0.07));
         }
         K::Fern => {
             for j in 0..if far { 3 } else { 6 } {
@@ -1503,7 +1563,9 @@ fn grow(m: &mut M, o: &Item, time: f32, lod: u8, low: bool) {
                 K::Lavender => {
                     let col = tip(some(&[0x7a52b8, 0x8c62c8, 0x9a72d4, 0x6c4aa8, 0xa884dc], r));
                     m.b(&t, 0.0, 0.0, 0.0, 37.0, 9.0 * wide, 3.4, c(0x6a8a58));
-                    m.s(&t, 0.0, 0.0, 3.4, 37.0, 11.0 * wide, 4.4, col);
+                    // (each shade a little taller, so rows that run into each other do not flicker)
+                    let k = (r * 5.0).floor();
+                    m.s(&t, 0.0, 0.0, 3.4, 37.0, 11.0 * wide + k * 0.3, 4.4 + k * 0.2, col);
                     if lod > 1 {
                         for j in 0..3 {
                             m.b(&t, -12.0 + j as f32 * 12.0 + r * 4.0, (j % 2) as f32 * 4.0 - 2.0, 7.8, 5.0, 4.0, 2.2, lighten(col, 0.12));
@@ -1519,7 +1581,7 @@ fn grow(m: &mut M, o: &Item, time: f32, lod: u8, low: bool) {
                 }
                 K::Wheat => {
                     let g = tip(some(&[0xc89c40, 0xbc9038, 0xd0a84a], r));
-                    m.s(&t, sway * 3.0, 0.0, 0.0, 34.4, 17.0 * wide, 8.0 + r * 2.0, g);
+                    m.s(&t, sway * 3.0, 0.0, 0.0, 34.4, 17.0 * wide + (r * 3.0).floor() * 0.4, 8.0 + r * 2.0, g);
                 }
                 K::Cabbage => {
                     m.b(&t, 0.0, 0.0, -0.4, 34.0, 11.0 * wide, 1.6, c(0x7a5836));
@@ -1915,7 +1977,7 @@ fn house(m: &mut M, t: &T, k: H, time: f32, lod: u8, x: f32, y: f32) {
                 m.b(t, sx, 18.0, 0.0, 3.0, 3.0, 27.0, c(0xd8dce0));
             }
             m.b(t, 0.0, 18.0, 27.0, 74.0, 26.0, 4.0, c(0xf4f4f0));
-            m.b(t, 0.0, 31.2, 27.0, 74.0, 1.0, 4.0, c(0xd8402e));
+            m.b(t, 0.0, 31.3, 27.0, 74.4, 1.0, 4.3, c(0xd8402e));
             for sx in [-13.0, 13.0] {
                 m.b(t, sx, 18.0, 0.0, 6.0, 5.0, 12.0, c(0xd8402e));
                 m.e(t, sx, 20.8, 7.0, 4.0, 0.8, 3.0, c(0xd8f0ff));

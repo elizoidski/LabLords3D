@@ -10,7 +10,11 @@ mod audio;
 mod blocky;
 mod builds;
 mod city;
+#[cfg(feature = "clip")]
+mod clip;
 mod defs;
+mod display;
+mod quirks;
 mod empire;
 mod faces;
 mod folk;
@@ -27,6 +31,8 @@ mod life;
 mod nav;
 mod portraits;
 mod post;
+#[cfg(windows)]
+mod presence;
 mod render;
 mod theme;
 mod town;
@@ -380,8 +386,11 @@ impl App {
         self.cy = HOMES[0].1 - 150.0;
         self.z = 1.0;
         self.photo = false;
+        self.scene.clear();
         self.hud.fresh();
+        self.autosave_done(true);
         self.hud.saved = None;
+        self.hud.auto_t = 0.0;
         self.hud.demo = None;
         self.ui.snap("end", 0.0);
         self.help = false;
@@ -733,6 +742,13 @@ impl App {
             self.set_graphics(low::LEVELS[(low::gfx() as usize + 1) % 3].0);
             let g = self.g.as_mut().unwrap();
             g.toast(match low::gfx() { low::Gfx::Low => "Low graphics (F3 to change), made for slow computers", low::Gfx::Medium => "Medium graphics (F3 to change)", low::Gfx::High => "High graphics (F3 to change), for fast computers" }, false);
+        }
+        if is_key_pressed(KeyCode::Y) {
+            // everybody picked, or the whole crew
+            let g = self.g.as_ref().unwrap();
+            let ids: Vec<u32> = g.ents.iter().filter(|e| e.f == 0 && !e.is_b()).map(|e| e.id).collect();
+            let some: Vec<u32> = ids.iter().copied().filter(|i| self.sel.contains(i)).collect();
+            self.scene.party = (if some.is_empty() { ids } else { some }, self.t);
         }
         if is_key_pressed(KeyCode::F2) {
             self.photo = !self.photo;
@@ -1642,14 +1658,27 @@ impl App {
         self.t += dt;
         #[cfg(target_arch = "wasm32")]
         {
-            // (Esc leaves full screen in a browser without asking us)
-            self.hud.fs = web::full_screen();
             web::playing(self.state == State::Play && self.g.as_ref().is_some_and(|g| g.over == 0 && self.hud.saved != Some(g.t)));
         }
         self.ui.mouse = mouse_position().into();
         self.ui.pressed = is_mouse_button_pressed(MouseButton::Left);
         if is_key_pressed(KeyCode::F11) || (is_key_pressed(KeyCode::Enter) && is_key_down(KeyCode::LeftAlt)) {
             self.toggle_fs();
+        }
+        self.display_tick();
+        // the display settings: everything else waits, and gets no clicks or keys
+        if self.hud.display.is_some() {
+            if self.g.is_some() && (self.state != State::Menu || self.demo_load() >= 1.0) {
+                self.draw_world();
+            } else {
+                clear_background(BLACK);
+            }
+            self.draw_display();
+            self.update_audio(dt);
+            return;
+        }
+        if is_key_pressed(KeyCode::F4) && !is_key_down(KeyCode::LeftAlt) && !(self.state == State::Menu && self.title) && self.cine.is_none() {
+            self.open_display();
         }
         match self.state {
             State::Menu => {
@@ -1713,6 +1742,9 @@ impl App {
                             self.state = State::End;
                         }
                     }
+                    if !self.paused && !deciding && !cine {
+                        self.autosave();
+                    }
                 }
                 self.draw_world();
                 if self.photo && self.state == State::Play && self.cine.is_none() && !self.g.as_ref().is_some_and(|g| g.decision.is_some()) {
@@ -1773,18 +1805,37 @@ impl App {
 
 fn conf() -> Conf {
     low::start();
+    display::start();
+    let size = display::first_size();
     Conf {
         window_title: "Lab Lords".to_string(),
-        window_width: std::env::var("LL_W").ok().and_then(|v| v.parse().ok()).unwrap_or(1440),
-        window_height: std::env::var("LL_H").ok().and_then(|v| v.parse().ok()).unwrap_or(860),
+        window_width: std::env::var("LL_W").ok().and_then(|v| v.parse().ok()).unwrap_or(size.0),
+        window_height: std::env::var("LL_H").ok().and_then(|v| v.parse().ok()).unwrap_or(size.1),
         window_resizable: true,
         high_dpi: false,
         // (Low graphics go without smooth edges)
         sample_count: if low::low() { 1 } else { 4 },
         // (WebGL 1 has no smooth edges for the off-screen picture in post.rs)
-        platform: miniquad::conf::Platform { webgl_version: miniquad::conf::WebGLVersion::WebGL2, ..Default::default() },
+        platform: miniquad::conf::Platform { webgl_version: miniquad::conf::WebGLVersion::WebGL2, swap_interval: Some(display::get().vsync as i32), ..Default::default() },
         ..Default::default()
     }
+}
+
+/// Save what is on the screen as a PNG in `pictures`, beside the game. Gives the name of the file.
+#[cfg(not(target_arch = "wasm32"))]
+fn snap() -> Option<String> {
+    let dir = std::env::current_exe().ok()?.parent()?.join("pictures");
+    std::fs::create_dir_all(&dir).ok()?;
+    let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    let name = format!("LabLords3D-{when}.png");
+    let path = dir.join(&name);
+    // (fails here, and not in the thread, when nothing can be written)
+    std::fs::File::create(&path).ok()?;
+    let mut img = get_screen_data();
+    img.bytes.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+    // packing a big picture takes a moment
+    std::thread::spawn(move || img.export_png(&path.to_string_lossy()));
+    Some(name)
 }
 
 #[macroquad::main(conf)]
@@ -2702,6 +2753,33 @@ async fn main() {
             all.extend((0..FRONTS.len() as u8).map(BT::Front));
             all.extend((0..LABS.len() as u8).map(BT::Lab)); all.extend((0..COMBOS.len() as u8).map(BT::Combo));
             let look = |bt: BT, lvl: u8, done: bool, prog: f32| builds::Look { bt, f: 0, lvl, done, prog, ang: 0.9, flash: 0.0, boosts: 7, time: 3.0 };
+            #[cfg(feature = "clip")]
+            {
+                let mut sum = std::collections::HashMap::new();
+                for bt in &all {
+                    for (lvl, done, prog) in [(1, false, 0.1), (1, false, 0.4), (1, false, 0.8), (1, true, 1.0), (2, true, 1.0), (3, true, 1.0), (5, true, 1.0), (8, true, 1.0), (10, true, 1.0), (15, true, 1.0), (20, true, 1.0)] {
+                        clip::start();
+                        let mut m = blocky::M::studio(vec3(0.0, 900.0, 700.0));
+                        builds::building(&mut m, &blocky::at(0.0, 0.0, 0.0), &look(*bt, lvl, done, prog));
+                        let was = sum.len();
+                        clip::finish(&mut sum, 0.03);
+                        if sum.len() > was {
+                            println!("{bt:?} L{lvl} done {done}: {} new", sum.len() - was);
+                        }
+                    }
+                }
+                for ut in [UT::Thug, UT::Biker, UT::Shooter, UT::Enforcer, UT::Sniper, UT::Firebug, UT::Medic, UT::Courier, UT::Spy, UT::Engineer, UT::Cop, UT::Swat] {
+                    clip::start();
+                    let mut m = blocky::M::studio(vec3(0.0, 900.0, 700.0));
+                    blocky::unit(&mut m, &blocky::at(0.0, 0.0, 0.0), ut, 2, &UnitLook { ang: 0.0, walk: 4.0, run: 1.0, flash: 0.0, swing: 0.0, rank: 0, hurt: 0.0, look: 0.0, alert: 1.0, act: (0, 0.0) }, 3.0, 1);
+                    clip::finish(&mut sum, 0.03);
+                }
+                let mut l: Vec<_> = sum.into_iter().collect();
+                l.sort_by(|a, b| b.1.1.total_cmp(&a.1.1));
+                for ((a, b), (n, area, p)) in l {
+                    println!("MODEL {area:>8.0} {n:>5}x  {a} | {b}  h{:.1}", p.y);
+                }
+            }
             let mut page = 0;
             for set in all.chunks(40) {
                 clear_background(c(0x2a3038));
@@ -2724,7 +2802,7 @@ async fn main() {
             }
             for (i, ut) in [UT::Thug, UT::Biker, UT::Shooter, UT::Enforcer, UT::Sniper, UT::Firebug, UT::Medic, UT::Courier, UT::Spy, UT::Engineer, UT::Cop, UT::Swat].iter().enumerate() {
                 let (x, y) = ((i % 8) as f32 * 180.0, 344.0 + (i / 8) as f32 * 172.0);
-                blocky::show(x + 4.0, y, 168.0, 1.0, 64.0, 20.0, 0.35, |m| blocky::unit(m, &blocky::yaw(&blocky::at(0.0, 0.0, 0.0), 1.0), *ut, 2, &UnitLook { ang: 0.0, walk: 4.0, run: 1.0, flash: 0.0, swing: 0.0, rank: 0, hurt: 0.0 }, 3.0, i as u32));
+                blocky::show(x + 4.0, y, 168.0, 1.0, 64.0, 20.0, 0.35, |m| blocky::unit(m, &blocky::yaw(&blocky::at(0.0, 0.0, 0.0), 1.0), *ut, 2, &UnitLook { ang: 0.0, walk: 4.0, run: 1.0, flash: 0.0, swing: 0.0, rank: 0, hurt: 0.0, look: 0.0, alert: 1.0, act: (0, 0.0) }, 3.0, i as u32));
                 app.ui.text(&format!("{:?}", ut), x + 8.0, y + 14.0, 14, WHITE);
             }
             for i in 0..6 {
@@ -2732,6 +2810,47 @@ async fn main() {
             }
             get_screen_data().export_png(&format!("{}_models_x.png", shot));
             next_frame().await;
+        }
+        if std::env::var("LL_MOVES").is_ok() {
+            // every movement, one row each, eight steps from left to right
+            use blocky::*;
+            let still = UnitLook { ang: 0.0, walk: 0.0, run: 0.0, flash: 0.0, swing: 0.0, rank: 0, hurt: 0.0, look: 0.0, alert: 0.0, act: (0, 0.0) };
+            let at_ease = |k: f32| (UnitLook { ..still }, k);
+            let doing = |a: u8| move |k: f32| (UnitLook { act: (a, 0.2 + k * 0.6), ..still }, k * 1.8);
+            let walk = |alert: f32| move |k: f32| (UnitLook { walk: k * std::f32::consts::TAU / 0.22, run: 1.0, alert, ..still }, k);
+            let hit = |k: f32| (UnitLook { swing: 0.25 * (1.0 - k), alert: 1.0, ..still }, k);
+            let shot_ = |k: f32| (UnitLook { flash: (0.1 - k * 0.3).max(0.0), alert: 1.0, ..still }, k);
+            type Row<'a> = (&'a str, UT, &'a dyn Fn(f32) -> (UnitLook, f32));
+            let rows: [&[Row]; 3] = [
+                &[("walk", UT::Thug, &walk(0.0)), ("walk with a gun", UT::Shooter, &walk(0.0)), ("fight walk", UT::Shooter, &walk(1.0)), ("heavy walk", UT::Enforcer, &walk(0.0)), ("hammer", UT::Enforcer, &hit), ("bat", UT::Thug, &hit)],
+                &[("shoot", UT::Shooter, &shot_), ("stretch", UT::Thug, &doing(STRETCH)), ("phone", UT::Courier, &doing(PHONE)), ("dance", UT::Medic, &doing(DANCE)), ("wave", UT::Engineer, &doing(WAVE)), ("cheer", UT::Sniper, &doing(CHEER))],
+                &[("leader walk", UT::Chem, &walk(0.0)), ("leader hit", UT::Chem, &hit), ("leader dance", UT::Chem, &doing(DANCE)), ("ride", UT::Biker, &walk(0.0)), ("at ease", UT::Swat, &at_ease), ("out", UT::Cop, &doing(LIMP))],
+            ];
+            for (page, set) in rows.iter().enumerate() {
+                clear_background(c(0x2a3038));
+                for (j, (name, ut, f)) in set.iter().enumerate() {
+                    for i in 0..8 {
+                        let (lk, time) = f(i as f32 / 8.0);
+                        show(i as f32 * 178.0 + 6.0, j as f32 * 143.0, 143.0, 1.0, 58.0, 18.0, 0.35, |m| unit(m, &yaw(&at(0.0, 0.0, 0.0), 0.75), *ut, 0, &lk, time, 5));
+                    }
+                    app.ui.text(name, 8.0, j as f32 * 143.0 + 14.0, 14, WHITE);
+                }
+                get_screen_data().export_png(&format!("{shot}_moves{page}.png"));
+                next_frame().await;
+            }
+            // the cat about its day, and the visitor
+            clear_background(c(0x2a3038));
+            for i in 0..8 {
+                let x = i as f32 * 178.0 + 6.0;
+                let t = i as f32 * 0.6;
+                for (j, (rest, run, dance)) in [(0.0, 1.0, false), (2.0, 0.0, false), (20.0, 0.0, false), (0.0, 0.0, true)].into_iter().enumerate() {
+                    show(x, j as f32 * 143.0, 143.0, 1.0, 34.0, 8.0, 0.35, |m| quirks::Cat::posed(rest, run, i as f32 * 2.5).draw(m, t, dance));
+                }
+                show(x, 572.0, 178.0, 1.0, 190.0, 70.0, 0.35, |m| quirks::saucer(m, 0.0, 0.0, t));
+            }
+            get_screen_data().export_png(&format!("{shot}_moves3.png"));
+            next_frame().await;
+            return;
         }
         if std::env::var("LL_FILM").is_ok() {
             // a crew walks across town: a frame every quarter second, seen from above
@@ -2774,6 +2893,14 @@ async fn main() {
         if std::env::var("LL_UI").is_ok() {
             // a picture of every screen the other tests do not open, and how long the interface takes to draw
             hud::shots(&mut app, &shot).await;
+            return;
+        }
+        if std::env::var("LL_QUIRKS").is_ok() {
+            quirks::pictures(&mut app, &shot).await;
+            return;
+        }
+        if std::env::var("LL_RES").is_ok() {
+            display::check(&mut app, &shot).await;
             return;
         }
         if let Ok(list) = std::env::var("LL_TOUR") {
@@ -3075,8 +3202,36 @@ async fn main() {
         return;
     }
 
+    // Discord (presence.rs). With it on, closing the window comes through here, to take the game off the profile first.
+    #[cfg(windows)]
+    let mut discord = presence::start();
+    #[cfg(windows)]
+    if discord.is_some() {
+        prevent_quit();
+    }
     loop {
         app.frame();
+        #[cfg(not(target_arch = "wasm32"))]
+        if is_key_pressed(KeyCode::F12) {
+            let said = match snap() {
+                Some(name) => format!("Picture saved: pictures/{name}"),
+                None => "The picture could not be saved here.".to_string(),
+            };
+            if let Some(g) = &mut app.g {
+                g.toast(&said, false);
+            }
+        }
+        #[cfg(windows)]
+        if let Some(d) = &mut discord {
+            d.tick(&app);
+            if is_quit_requested() {
+                break;
+            }
+        }
         next_frame().await;
+    }
+    #[cfg(windows)]
+    if let Some(d) = discord {
+        d.finish();
     }
 }

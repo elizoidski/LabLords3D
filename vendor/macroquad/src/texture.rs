@@ -428,15 +428,29 @@ pub fn render_target_ex(width: u32, height: u32, params: RenderTargetParams) -> 
         ..Default::default()
     });
     let depth_texture = if params.depth {
-        Some(
-            get_quad_context().new_render_texture(miniquad::TextureParams {
-                width,
-                height,
-                format: miniquad::TextureFormat::Depth,
-                sample_count: params.sample_count,
-                ..Default::default()
-            }),
-        )
+        let depth = get_quad_context().new_render_texture(miniquad::TextureParams {
+            width,
+            height,
+            format: miniquad::TextureFormat::Depth,
+            sample_count: params.sample_count,
+            ..Default::default()
+        });
+        // Lab Lords 3D: miniquad only offers 16 bits of depth here, too coarse for a whole city (surfaces flicker
+        // through each other from afar). Give the same buffer 24 bits, which every GL 3 and WebGL 2 system has.
+        if params.sample_count > 1 {
+            use miniquad::gl::*;
+            // (the buffer just made is still the bound one)
+            unsafe { glRenderbufferStorageMultisample(GL_RENDERBUFFER, params.sample_count, GL_DEPTH_COMPONENT24, width as _, height as _) };
+        } else if let miniquad::RawId::OpenGl(id) = unsafe { get_quad_context().texture_raw_id(depth) } {
+            use miniquad::gl::*;
+            unsafe {
+                glBindTexture(GL_TEXTURE_2D, id);
+                // (in a browser the first try has failed altogether, and this makes the buffer)
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24 as _, width as _, height as _, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, std::ptr::null());
+                glBindTexture(GL_TEXTURE_2D, 0);
+            }
+        }
+        Some(depth)
     } else {
         None
     };
@@ -621,6 +635,10 @@ pub fn get_screen_data() -> Image {
     }
 
     let context = get_context();
+    // Lab Lords 3D: with a picture size of its own, the picture is not on the screen yet
+    if let Some(rt) = &context.picture.target {
+        return rt.texture.get_texture_data();
+    }
 
     let texture_id = get_quad_context().new_render_texture(miniquad::TextureParams {
         width: context.screen_width as _,

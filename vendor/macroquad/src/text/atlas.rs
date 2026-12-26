@@ -92,7 +92,9 @@ impl Atlas {
             self.dirty = false;
             let (texture_width, texture_height) = ctx.texture_size(self.texture);
             if texture_width != self.image.width as _ || texture_height != self.image.height as _ {
-                ctx.delete_texture(self.texture);
+                // Lab Lords 3D: text drawn earlier in this frame still uses the old texture, so it goes away after the
+                // frame. Deleting it here scrambled the text for a moment, mostly after a change of size (full screen).
+                get_context().old_atlases.push(self.texture);
 
                 self.texture = ctx.new_texture_from_rgba8(
                     self.image.width,

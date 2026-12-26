@@ -370,11 +370,11 @@ impl City<'_> {
             m.b(&q, 0.0, 30.4, 44.0, len + 8.0, 2.0, 5.0, c(0xf0e8d8));
             if s > 0.5 {
                 let n = (len / 37.0) as i32;
-                m.b(&q, 0.0, 21.0, 21.0, len, 14.0, 2.4, c(0x9a948a));
+                m.b(&q, 0.0, 21.0, 21.0, len - 0.6, 14.0, 2.4, c(0x9a948a));
                 m.b(&q, 0.0, 27.4, 30.0, len, 1.2, 1.4, c(0xf0e8d8));
                 for i in 0..n {
                     let dx = (i as f32 - (n - 1) as f32 / 2.0) * len / n as f32;
-                    m.b(&q, dx + len / n as f32 / 2.0, 27.0, 0.0, 2.0, 2.0, 44.0, c(0xf0e8d8));
+                    m.b(&q, dx + len / n as f32 / 2.0, 27.2, 0.0, 2.0, 2.0, 44.0, c(0xf0e8d8));
                     for f in 0..2 {
                         let h = f as f32 * 22.5;
                         let lit = hsh(bx * 31 + i, by * 17 + f, id as u32) < 0.5;

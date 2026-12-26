@@ -1,4 +1,5 @@
-//! Saving and loading. There is one slot: a file next to the game.
+//! Saving and loading. There are two slots, files next to the game: the player's own (F5), and the one the game keeps by
+//! itself every few minutes. Neither ever writes over the other.
 //! Every piece of the game state writes itself with `Save`. The lists of fields (`save_struct!`) sit next to the
 //! structs. Leaving a field out does not compile, so nothing is forgotten when a struct grows.
 //! Raise `VERSION` whenever a saved struct or enum changes: older files are then turned down instead of misread.
@@ -208,11 +209,24 @@ struct Extra {
 }
 save_struct!(Extra { cam, groups, build_lock, tut, tut_base, cmds, tips_seen, customs, scars });
 
-fn path() -> PathBuf {
-    if let Ok(p) = std::env::var("LL_SAVE") {
-        return p.into();
-    }
-    std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default().join("LabLords3D.save")
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Slot {
+    /// F5 and the pause menu
+    Own = 0,
+    /// written by the game itself
+    Auto = 1,
+}
+/// What a slot holds, for the menu.
+pub type Kept = (Slot, Result<Meta, &'static str>);
+/// Seconds of play between two autosaves.
+pub const AUTO_EVERY: f32 = 180.0;
+
+fn path(k: Slot) -> PathBuf {
+    let own = match std::env::var("LL_SAVE") {
+        Ok(p) => p.into(),
+        Err(_) => std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default().join("LabLords3D.save"),
+    };
+    if k == Slot::Auto { own.with_extension("auto.save") } else { own }
 }
 fn sum(b: &[u8]) -> u64 {
     b.iter().fold(0xcbf29ce484222325, |h, v| (h ^ *v as u64).wrapping_mul(0x100000001b3))
@@ -244,41 +258,68 @@ fn unpack(b: &[u8]) -> Result<(Meta, Extra, Game), &'static str> {
     let all = (|| Some((Meta::get(&mut r)?, Extra::get(&mut r)?, <Game as Save>::get(&mut r)?)))();
     all.filter(|_| r.b.is_empty()).ok_or("The save file is damaged.")
 }
-/// In the browser the slot is kept by the browser, for this page only.
+/// In the browser the slots are kept by the browser, for this page only.
 #[cfg(target_arch = "wasm32")]
-fn write(b: &[u8]) -> std::io::Result<()> {
-    if web::save(b) { Ok(()) } else { Err(std::io::Error::other("the browser would not keep it.")) }
+fn write(k: Slot, b: &[u8]) -> std::io::Result<()> {
+    if web::save(k as u32, b) { Ok(()) } else { Err(std::io::Error::other("the browser would not keep it.")) }
 }
 #[cfg(target_arch = "wasm32")]
-fn read() -> Option<Vec<u8>> {
-    web::saved()
+fn read(k: Slot) -> Option<Vec<u8>> {
+    web::saved(k as u32)
+}
+/// When a slot was written, in seconds; only to tell which is newer.
+#[cfg(target_arch = "wasm32")]
+fn when(k: Slot) -> f64 {
+    web::saved_when(k as u32)
 }
 #[cfg(not(target_arch = "wasm32"))]
-fn read() -> Option<Vec<u8>> {
-    std::fs::read(path()).ok()
+fn when(k: Slot) -> f64 {
+    let t = std::fs::metadata(path(k)).and_then(|m| m.modified()).ok();
+    t.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0.0, |d| d.as_secs_f64())
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn read(k: Slot) -> Option<Vec<u8>> {
+    std::fs::read(path(k)).ok()
 }
 /// Write beside the old file first, so a crash or a full disk can not ruin the slot.
 #[cfg(not(target_arch = "wasm32"))]
-fn write(b: &[u8]) -> std::io::Result<()> {
-    let p = path();
+fn write(k: Slot, b: &[u8]) -> std::io::Result<()> {
+    write_to(&path(k), b)
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn write_to(p: &std::path::Path, b: &[u8]) -> std::io::Result<()> {
     let new = p.with_extension("save-new");
     {
         let mut f = std::fs::File::create(&new)?;
         std::io::Write::write_all(&mut f, b)?;
         f.sync_all()?;
     }
-    std::fs::rename(&new, &p)
+    std::fs::rename(&new, p)
 }
-/// The saved game for the menu: nothing there, what it is, or what is wrong with it.
-pub fn peek() -> Option<Result<Meta, &'static str>> {
-    let b = read()?;
+/// The saved games for the menu, the newest first: what each is, or what is wrong with it.
+pub fn peek_all() -> Vec<Kept> {
+    let mut v: Vec<Kept> = [Slot::Own, Slot::Auto].into_iter().filter_map(|k| Some((k, peek(k)?))).collect();
+    if v.len() == 2 && when(Slot::Auto) > when(Slot::Own) {
+        v.swap(0, 1);
+    }
+    v
+}
+fn peek(k: Slot) -> Option<Result<Meta, &'static str>> {
+    let b = read(k)?;
     Some(open(&b).and_then(|mut r| Meta::get(&mut r).ok_or("The save file is damaged.")))
 }
 
+/// An autosave on its way to the disk.
+#[cfg(not(target_arch = "wasm32"))]
+pub type Writing = std::thread::JoinHandle<std::io::Result<()>>;
+/// (the browser has no threads, and keeps it at once)
+#[cfg(target_arch = "wasm32")]
+pub type Writing = std::io::Result<()>;
+
 impl App {
-    /// Save over the one slot.
-    pub fn save_game(&mut self) {
-        let Some(g) = self.g.as_ref().filter(|g| g.over == 0) else { return };
+    /// The game going on, as the bytes of a file.
+    fn packed(&self) -> Option<Vec<u8>> {
+        let g = self.g.as_ref().filter(|g| g.over == 0)?;
         let x = Extra {
             cam: (self.cx, self.cy, self.z),
             groups: self.groups.clone(),
@@ -291,12 +332,61 @@ impl App {
             scars: SCARS.lock().map(|s| s.clone()).unwrap_or_default(),
         };
         let m = Meta { leader: leader(), biome: biome(), t: g.t, cash: g.cash[0] };
-        let done = write(&pack(&m, &x, g));
+        Some(pack(&m, &x, g))
+    }
+    /// Save by itself now and then, in a slot of its own. Call it every frame in which the game runs.
+    pub fn autosave(&mut self) {
+        self.autosave_done(false);
+        let Some(g) = self.g.as_ref() else { return };
+        if g.t - self.hud.auto_t < AUTO_EVERY || self.hud.auto_job.is_some() {
+            return;
+        }
+        // not a game that is all but lost: the one kept before it is worth more
+        if g.ents.iter().any(|e| e.f == 0 && e.is(BT::Hq) && e.hp < e.mhp * 0.4) {
+            return;
+        }
+        let t = g.t;
+        let Some(b) = self.packed() else { return };
+        self.hud.auto_t = t;
+        // (a slow disk must not hold up the game)
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let p = path(Slot::Auto);
+            self.hud.auto_job = Some(std::thread::spawn(move || write_to(&p, &b)));
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.hud.auto_job = Some(write(Slot::Auto, &b));
+        }
+    }
+    /// Has the autosave been written? With `wait`, let it finish first.
+    pub fn autosave_done(&mut self, wait: bool) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if !wait && self.hud.auto_job.as_ref().is_some_and(|j| !j.is_finished()) {
+            return;
+        }
+        let Some(j) = self.hud.auto_job.take() else { return };
+        #[cfg(not(target_arch = "wasm32"))]
+        let j = j.join().unwrap_or_else(|_| Err(std::io::Error::other("it stopped halfway.")));
+        #[cfg(target_arch = "wasm32")]
+        let _ = wait;
+        self.hud.slots = None;
+        if let Some(g) = &mut self.g {
+            match j {
+                Ok(()) => g.toast("Autosaved.", false),
+                Err(e) => g.toast(&format!("Could not autosave: {e}"), true),
+            }
+        }
+    }
+    /// Save over the player's own slot.
+    pub fn save_game(&mut self) {
+        let Some(b) = self.packed() else { return };
+        let done = write(Slot::Own, &b);
         let g = self.g.as_mut().unwrap();
         match done {
             Ok(()) => {
                 self.hud.saved = Some(g.t);
-                self.hud.slot = None;
+                self.hud.slots = None;
                 g.toast("Game saved. Continue it from the menu.", false);
                 g.sfx(Sfx::Done);
             }
@@ -306,9 +396,17 @@ impl App {
             }
         }
     }
-    /// Go on with the saved game.
-    pub fn load_game(&mut self) -> Result<(), &'static str> {
-        let b = read().ok_or("The save file could not be opened.")?;
+    /// Go on with a saved game. One that can not be opened is marked so in the menu.
+    pub fn load_slot(&mut self, k: Slot) {
+        if let Err(e) = self.load_game(k)
+            && let Some(s) = self.hud.slots.iter_mut().flatten().find(|s| s.0 == k)
+        {
+            s.1 = Err(e);
+        }
+    }
+    pub fn load_game(&mut self, k: Slot) -> Result<(), &'static str> {
+        self.autosave_done(true);
+        let b = read(k).ok_or("The save file could not be opened.")?;
         let (m, x, mut g) = unpack(&b)?;
         set_leader(m.leader);
         set_biome(m.biome);
@@ -322,7 +420,8 @@ impl App {
         self.voice.stop();
         // (games saved while there still was a fog of war)
         g.compute_fog();
-        self.hud.saved = Some(g.t);
+        self.hud.saved = (k == Slot::Own).then_some(g.t);
+        self.hud.auto_t = g.t;
         self.g = Some(g);
         (self.cx, self.cy, self.z) = x.cam;
         self.groups = x.groups;
@@ -391,7 +490,7 @@ impl App {
             // (from the game over screen, too)
             self.g.as_mut().unwrap().over = 2;
             self.state = State::End;
-            self.load_game()?;
+            self.load_game(Slot::Own)?;
             if self.state != State::Play || self.g.as_ref().unwrap().over != 0 {
                 return Err("still on the game over screen".into());
             }
@@ -438,13 +537,84 @@ impl App {
         }
         println!("{tried} broken files turned down");
         std::fs::write(&file, b"nonsense").map_err(|e| e.to_string())?;
-        if !matches!(peek(), Some(Err(_))) || self.load_game().is_ok() {
+        if !matches!(peek(Slot::Own), Some(Err(_))) || self.load_game(Slot::Own).is_ok() {
             return Err("nonsense was accepted".into());
         }
         std::fs::remove_file(&file).map_err(|e| e.to_string())?;
-        if peek().is_some() {
+        if !peek_all().is_empty() {
             return Err("there should be no saved game now".into());
         }
+        self.auto_check()
+    }
+    /// The autosave: comes on time, keeps to its own slot, loads as it was, and is offered in the right order.
+    fn auto_check(&mut self) -> Result<(), String> {
+        let (own, auto) = (path(Slot::Own), path(Slot::Auto));
+        let get = |p: &PathBuf| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
+        let order = || peek_all().iter().map(|s| (s.0, s.1.is_ok())).collect::<Vec<_>>();
+        self.start_game(Diff::Easy);
+        let run = |app: &mut App, secs: f32| {
+            for _ in 0..(secs * 30.0) as i32 {
+                app.g.as_mut().unwrap().step(1.0 / 30.0);
+                app.autosave();
+            }
+        };
+        run(self, AUTO_EVERY - 5.0);
+        self.autosave_done(true);
+        if auto.exists() {
+            return Err("the first autosave came too early".into());
+        }
+        self.save_game();
+        let mine = get(&own)?;
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        run(self, 10.0);
+        self.autosave_done(true);
+        let first = get(&auto)?;
+        if get(&own)? != mine {
+            return Err("the autosave changed the player's own save".into());
+        }
+        if order() != [(Slot::Auto, true), (Slot::Own, true)] {
+            return Err(format!("the newer autosave should come first: {:?}", order()));
+        }
+        let (_, _, g) = unpack(&first)?;
+        let at = g.t;
+        if !(AUTO_EVERY..AUTO_EVERY + 1.0).contains(&at) {
+            return Err(format!("the first autosave came at {at:.1} s"));
+        }
+        self.load_game(Slot::Auto)?;
+        if self.g.as_ref().unwrap().t != at || self.hud.saved.is_some() {
+            return Err("the autosave did not load as it was".into());
+        }
+        // a Compound about to fall is not kept, and neither is a lost game
+        let hq = |app: &mut App, part: f32| {
+            let h = app.g.as_mut().unwrap().ents.iter_mut().find(|e| e.f == 0 && e.is(BT::Hq)).unwrap();
+            h.hp = h.mhp * part;
+        };
+        self.hud.auto_t = at - AUTO_EVERY;
+        hq(self, 0.2);
+        self.autosave();
+        hq(self, 1.0);
+        self.g.as_mut().unwrap().over = 2;
+        self.autosave();
+        self.autosave_done(true);
+        if get(&auto)? != first {
+            return Err("a lost game was autosaved".into());
+        }
+        self.g.as_mut().unwrap().over = 0;
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        self.save_game();
+        if get(&auto)? != first || order() != [(Slot::Own, true), (Slot::Auto, true)] {
+            return Err("saving by hand touched the autosave, or is not offered first".into());
+        }
+        // one broken file leaves the other alone
+        std::fs::write(&own, b"nonsense").map_err(|e| e.to_string())?;
+        self.hud.slots = Some(peek_all());
+        if order() != [(Slot::Own, false), (Slot::Auto, true)] || self.load_game(Slot::Auto).is_err() {
+            return Err("a broken save got in the way of the autosave".into());
+        }
+        for p in [&own, &auto] {
+            std::fs::remove_file(p).map_err(|e| e.to_string())?;
+        }
+        println!("autosave ok, the first at {at:.1} s");
         Ok(())
     }
 }
@@ -452,7 +622,7 @@ impl App {
 /// LL_TAKEOVER: every way to get rid of a gang leaves you in the game, and the last one wins it.
 /// With LL_SAVE set it plays on from that saved game instead of a new one.
 pub fn takeover_check() -> Result<(), String> {
-    let file = if std::env::var("LL_SAVE").is_ok() { Some(std::fs::read(path()).map_err(|e| e.to_string())?) } else { None };
+    let file = if std::env::var("LL_SAVE").is_ok() { Some(std::fs::read(path(Slot::Own)).map_err(|e| e.to_string())?) } else { None };
     for way in 0..4 {
         let mut g = match &file {
             Some(b) => {

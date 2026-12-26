@@ -24,7 +24,7 @@ pub const RAD_S: f32 = 6.0;
 /// Text on top of a filled accent.
 pub const ON_ACCENT: Color = c(0x0b1a08);
 
-fn hair(a: f32) -> Color {
+pub fn hair(a: f32) -> Color {
     Color::new(0.82, 0.92, 1.0, a)
 }
 pub fn mix(a: Color, b: Color, k: f32) -> Color {

@@ -6,6 +6,10 @@ edition = "2024"
 [dependencies]
 macroquad = { version = "0.4", features = ["audio"] }
 
+[features]
+# the overlap finder (src/clip.rs): cargo run --release --features clip, with LL_TEST=1 LL_SHOT=x LL_CLIP=1
+clip = []
+
 [profile.release]
 opt-level = 3
 lto = true

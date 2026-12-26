@@ -967,6 +967,12 @@ pub struct UnitLook {
     pub swing: f32,
     pub rank: usize,
     pub hurt: f32,
+    /// turning the upper body to look around
+    pub look: f32,
+    /// 0 at ease, 1 with someone to fight
+    pub alert: f32,
+    /// what they are up to (blocky::STRETCH...) and how far along they are
+    pub act: (u8, f32),
 }
 
 /// Upgrades change how a building looks, and each level adds to the last:

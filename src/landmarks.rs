@@ -106,7 +106,7 @@ impl City<'_> {
                 }
                 for j in 0..2 {
                     let q = yaw(&t, j as f32 * PI / 4.0);
-                    let s = ra * 1.0;
+                    let s = ra * 1.015;
                     for a in 0..2 {
                         let (sw, sd) = if a == 0 { (s * 2.0, s * 0.82) } else { (s * 0.82, s * 2.0) };
                         m.b(&q, 0.0, 0.0, h - 1.0 + j as f32 * 0.3 + a as f32 * 0.15, sw, sd, 2.0, snowy(lighten(wall, 0.1)));
@@ -207,7 +207,7 @@ impl City<'_> {
                 // a pool up here, why not
                 let (pc, g) = pool_col(m);
                 m.b(t, 0.0, d * 0.1, h, w * 0.6, d * 0.4, 1.6, c(0xe0dccc));
-                m.part(t, 0.0, d * 0.1, h, w * 0.5, d * 0.3, 2.0, pc, if g { Mat::Glow } else { Mat::Plain });
+                m.part(t, 0.0, d * 0.1, h, w * 0.5, d * 0.3, 2.4, pc, if g { Mat::Glow } else { Mat::Plain });
                 if v.lod > 0 {
                     for j in 0..3 {
                         m.b(t, -w * 0.2 + j as f32 * w * 0.2, d * 0.36, h, 5.0, 9.0, 2.0, party(j));
@@ -686,7 +686,7 @@ impl City<'_> {
         let trim = pick(&[0xd8c8a8, 0x4a3a34, 0xb8b0a0], r(3));
         m.b(&t, 0.0, 0.0, 0.0, w, d, h, wall);
         m.s(&t, 0.0, 0.0, h, w, d, 1.0, snowy(pick(&[0x6a5a50, 0x8a4a3a, 0x7a7e80, 0x4e6a4c, 0x9a7a58, 0x56606a], r(10))));
-        m.b(&t, 0.0, d / 2.0 + 1.6, h - 2.0, w + 2.0, 5.0, 5.0, trim);
+        m.b(&t, 0.0, d / 2.0 + 1.6, h - 2.0, w, 5.0, 5.0, trim);
         if v.lod > 0 {
             for j in 0..(w / 10.0) as i32 {
                 m.b(&t, -w / 2.0 + 5.0 + j as f32 * 10.0, d / 2.0 + 1.6, h - 5.0, 2.6, 4.0, 3.0, trim);
@@ -965,7 +965,7 @@ impl City<'_> {
             // helicopter
             let q = yaw(&mv(&t, -30.0, 0.0, h + 8.0), 0.6);
             m.b(&q, 0.0, 0.0, 0.0, 26.0, 13.0, 12.0, c(0xe04038));
-            m.b(&q, 11.0, 0.0, 3.0, 9.0, 11.0, 9.0, c(0x8ad8f0));
+            m.b(&q, 11.0, 0.0, 3.0, 9.0, 11.0, 9.4, c(0x8ad8f0));
             m.b(&q, -24.0, 0.0, 5.0, 26.0, 3.6, 4.0, c(0xf0f0ec));
             m.b(&q, -36.0, 0.0, 5.0, 4.0, 2.0, 11.0, c(0xe04038));
             let q = yaw(&mv(&q, 0.0, 0.0, 14.0), v.t * 1.4);
@@ -1741,7 +1741,7 @@ impl City<'_> {
                 wl.q(m, 0.0, 0.0, 16.0, 18.0, 0.4, c(0xffdf9c), true);
             }
             for j in 0..4 {
-                m.b(&t, 0.0, 60.0 + j as f32 * 10.0, 0.0, 26.0, 10.0, 15.3 - j as f32 * 4.0, c(0xc8c4b8));
+                m.b(&t, 0.0, 60.0 + j as f32 * 10.0, 0.0, 26.0, 10.0, 15.8 - j as f32 * 4.0, c(0xc8c4b8));
             }
         }
         path(m, (cx, cy + 96.0), (cx + 26.0, b.y + 326.0), 16.0, 2.35, c(0xb8a884));
@@ -2602,7 +2602,7 @@ impl City<'_> {
             m.cyl(&yaw(&at(cx, b.y + 226.0, 2.0), k as f32 * 0.314), 0.0, 0.0, 0.0, 66.0, 0.3 + k as f32 * 0.02, gravel);
             m.cyl(&yaw(&at(cx, b.y + 226.0, 2.0), k as f32 * 0.314), 0.0, 0.0, 0.0, 42.0, 0.45 + k as f32 * 0.02, lawn(m));
         }
-        m.ground(cx - 13.0, b.y + 288.0, 26.0, 38.0, 2.3, gravel, false, 60.0);
+        m.ground(cx - 13.0, b.y + 288.0, 26.0, 38.0, 2.4, gravel, false, 60.0);
         if self.free(cx, b.y + 226.0, 30.0) {
             fountain(m, &v, cx, b.y + 226.0, 0.75);
         }
@@ -2804,7 +2804,7 @@ impl City<'_> {
                 m.b(&t, 0.0, 0.0, 2.0, 24.0, 13.0, 6.0, c(0xf0f0ea));
                 m.b(&t, 0.0, 0.0, 20.0, 24.0, 14.0, 1.6, c(0x3a8a5a));
                 for (a, e) in [(-9.0, -5.0), (9.0, -5.0), (-9.0, 5.0), (9.0, 5.0)] {
-                    m.b(&t, a, e, 0.0, 5.0, 3.0, 5.0, c(0x1c1e22));
+                    m.b(&t, a, e, 0.0, 5.0, 3.6, 5.0, c(0x1c1e22));
                     m.b(&t, a, e, 8.0, 1.2, 1.2, 12.0, c(0x8a929c));
                 }
             }

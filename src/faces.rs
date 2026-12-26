@@ -9,12 +9,12 @@ use macroquad::prelude::*;
 pub fn leader_at(who: usize, x: f32, floor: f32, s: f32, alpha: f32, a: f32, walk: f32, raise: f32, t: f32) {
     let (span, look, tilt) = (92.0, 30.0, 0.14f32);
     let top = floor - s / 2.0 - look * tilt.cos() * s / span;
-    let lk = UnitLook { ang: 0.0, walk: 0.0, run: 1.0, flash: 0.0, swing: 0.0, rank: 0, hurt: 0.0 };
+    let lk = UnitLook { ang: 0.0, walk: 0.0, run: 1.0, flash: 0.0, swing: 0.0, rank: 0, hurt: 0.0, look: 0.0, alert: 1.0, act: (0, 0.0) };
     show(x - s / 2.0, top, s, alpha, span, look, tilt, |m| {
-        let bob = if walk != 0.0 { walk.sin().abs() * 1.2 } else { (t * 2.0).sin() * 0.25 };
+        let bob = if walk != 0.0 { 0.0 } else { (t * 2.0).sin() * 0.25 };
         let q = yaw(&at(0.0, 0.0, 0.0), a);
         m.disc(0.0, 0.0, 17.0, 0.0, Color::new(0.0, 0.0, 0.0, 0.5), true);
-        leader_fig(m, &mv(&q, 0.0, 0.0, bob.max(0.0)), who, walk.sin(), &lk, t, Some(raise));
+        leader_fig(m, &mv(&q, 0.0, 0.0, bob.max(0.0)), who, Step::new(walk, if walk != 0.0 { 1.0 } else { 0.0 }), &lk, t, Some(raise));
     });
 }
 
