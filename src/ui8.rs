@@ -165,7 +165,7 @@ impl App {
             self.mode = Mode::None;
             self.drag = None;
         }
-        let skip = is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter) || is_mouse_button_pressed(MouseButton::Left);
+        let skip = is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter) || is_mouse_button_pressed(MouseButton::Left) || self.tch.tap;
         let mut hit_now = false;
         let mut done = false;
         if let Some(cp) = self.cine.as_mut() {
@@ -185,7 +185,7 @@ impl App {
                     // frame the raiders below the title card
                     let k = ease(cp.t / 1.3);
                     // (the side panel covers the right, so aim at the middle of the open map)
-                    let tx = cp.c.x + SIDE_W * 0.5 / 0.95;
+                    let tx = cp.c.x + if touch::on() { 0.0 } else { SIDE_W } * 0.5 / 0.95;
                     self.cx = fx + (tx - fx) * k;
                     self.cy = fy + (cp.c.y - 180.0 - fy) * k;
                     self.z = fz + (0.95 - fz) * k + if cp.t > 1.3 { (cp.t - 1.3) * 0.03 } else { 0.0 };
@@ -228,7 +228,7 @@ impl App {
         }
         if t > 0.8 && t < len - 0.4 {
             let (sw, sh) = (screen_width(), screen_height());
-            let s = "click or Esc to skip";
+            let s = &*touch::words("click or Esc to skip");
             self.ui.text(s, sw - self.ui.measure(s, 13) - 16.0, sh - 12.0, 13, rgba(MUTED, 0.7));
         }
     }

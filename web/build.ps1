@@ -15,7 +15,7 @@ $out = "$root\target\web"
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory "$out\voices" | Out-Null
 Copy-Item "$root\target\wasm32-unknown-unknown\release\lablords.wasm" $out
-Copy-Item "$root\web\*.js", "$root\web\LICENSE-MIT.txt", "$root\assets\FONTS-LICENSE.txt" $out -ErrorAction SilentlyContinue
+Copy-Item "$root\web\*.js", "$root\web\*.png", "$root\web\*.webp", "$root\web\manifest.webmanifest", "$root\web\LICENSE-MIT.txt", "$root\assets\FONTS-LICENSE.txt" $out -ErrorAction SilentlyContinue
 Copy-Item "$root\assets\voices\*.wav" "$out\voices"
 $wasm = Get-Item "$out\lablords.wasm"
 $build = (Get-FileHash $wasm).Hash.Substring(0, 12)

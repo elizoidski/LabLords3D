@@ -336,9 +336,13 @@ impl App {
     }
     /// Save by itself now and then, in a slot of its own. Call it every frame in which the game runs.
     pub fn autosave(&mut self) {
+        self.autosave_after(AUTO_EVERY);
+    }
+    /// The same, if the last one is at least this many seconds old.
+    pub fn autosave_after(&mut self, every: f32) {
         self.autosave_done(false);
         let Some(g) = self.g.as_ref() else { return };
-        if g.t - self.hud.auto_t < AUTO_EVERY || self.hud.auto_job.is_some() {
+        if g.t - self.hud.auto_t < every || self.hud.auto_job.is_some() {
             return;
         }
         // not a game that is all but lost: the one kept before it is worth more

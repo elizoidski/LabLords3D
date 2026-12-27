@@ -14,7 +14,7 @@ use macroquad::models::Vertex;
 use macroquad::prelude::*;
 use miniquad::{BlendFactor, BlendState, BlendValue, BufferId, BufferLayout, BufferSource, BufferType, BufferUsage, Comparison, Equation, PassAction, Pipeline, PipelineParams, ShaderMeta, TextureId, UniformBlockLayout, UniformsSource, VertexAttribute, VertexFormat};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Gfx {
@@ -27,6 +27,7 @@ pub enum Gfx {
 /// From lightest to heaviest.
 pub const LEVELS: [(Gfx, &str); 4] = [(Gfx::Ultra, "Ultra Low"), (Gfx::Low, "Low"), (Gfx::Medium, "Medium"), (Gfx::High, "High")];
 static LEVEL: AtomicU8 = AtomicU8::new(0);
+static CHOSEN: AtomicBool = AtomicBool::new(false);
 
 pub fn gfx() -> Gfx {
     match LEVEL.load(Relaxed) {
@@ -70,9 +71,16 @@ pub fn start() {
         let s = s.trim().to_lowercase();
         LEVELS.iter().find(|l| l.1.to_lowercase() == s).map(|l| l.0 as u8).or_else(|| s.parse().ok())
     });
-    LEVEL.store(n.filter(|n| *n < 4).unwrap_or(0), Relaxed);
+    let n = n.filter(|n| *n < 4);
+    CHOSEN.store(n.is_some(), Relaxed);
+    LEVEL.store(n.unwrap_or(0), Relaxed);
+}
+/// Did the player ever pick a level?
+pub fn chosen() -> bool {
+    CHOSEN.load(Relaxed)
 }
 pub fn choose(g: Gfx) {
+    CHOSEN.store(true, Relaxed);
     LEVEL.store(g as u8, Relaxed);
     #[cfg(target_arch = "wasm32")]
     crate::web::keep_graphics(g as u8);

@@ -16,10 +16,13 @@ const NAV: f32 = 172.0;
 impl App {
     pub fn empire_rect(&self) -> Rect {
         let (sw, sh) = (screen_width(), screen_height());
-        let w = (sw - SIDE_W - 24.0).min(1048.0);
+        if touch::on() {
+            return Rect::new(0.0, top_h(), sw, sh - top_h());
+        }
+        let w = (sw - self.side_w() - 24.0).min(1048.0);
         // leave room under it for messages
-        let h = (sh - TOP_H - 122.0).min(760.0);
-        Rect::new(((sw - SIDE_W - w) / 2.0).round(), TOP_H + 34.0, w, h)
+        let h = (sh - top_h() - 122.0).min(760.0);
+        Rect::new(((sw - self.side_w() - w) / 2.0).round(), top_h() + 34.0, w, h)
     }
 
     pub fn draw_empire(&mut self) {
@@ -27,13 +30,6 @@ impl App {
             self.ui.snap("empire", 0.0);
             return;
         };
-        let r = self.empire_rect();
-        let k = self.ui.glide("empire", 1.0, 16.0);
-        theme::push_open(r, k);
-        theme::panel(r);
-        // the list of tabs, in groups
-        theme::fill(Rect::new(r.x + 1.0, r.y + 1.0, NAV, r.h - 2.0), theme::RAD - 1.0, Color::new(0.0, 0.0, 0.0, 0.24), Color::new(0.0, 0.0, 0.0, 0.3));
-        draw_rectangle(r.x + NAV, r.y + 1.0, 1.0, r.h - 2.0, Color::new(0.82, 0.92, 1.0, 0.08));
         let badge = |g: &Game, i: usize| match i {
             0 => {
                 let free = g.active.iter().filter(|d| d.route == 0).count() < g.deal_slots();
@@ -44,6 +40,21 @@ impl App {
             _ => 0,
         };
         let counts: Vec<usize> = (0..EMP_TABS.len()).map(|i| badge(self.g.as_ref().unwrap(), i)).collect();
+        if touch::on() {
+            let order: Vec<usize> = GROUPS.iter().flat_map(|g| g.1).copied().collect();
+            if let Some(i) = self.phone_empire(tab, &order, &TAB_IC, &counts) {
+                self.panel = Some(i);
+                self.play(Sfx::Click);
+            }
+            return;
+        }
+        let r = self.empire_rect();
+        let k = self.ui.glide("empire", 1.0, 16.0);
+        theme::push_open(r, k);
+        theme::panel(r);
+        // the list of tabs, in groups
+        theme::fill(Rect::new(r.x + 1.0, r.y + 1.0, NAV, r.h - 2.0), theme::RAD - 1.0, Color::new(0.0, 0.0, 0.0, 0.24), Color::new(0.0, 0.0, 0.0, 0.3));
+        draw_rectangle(r.x + NAV, r.y + 1.0, 1.0, r.h - 2.0, Color::new(0.82, 0.92, 1.0, 0.08));
         let hh = if r.h < 600.0 { 17.0 } else { 23.0 };
         let rh = ((r.h - 14.0 - hh * GROUPS.len() as f32) / EMP_TABS.len() as f32).min(26.0);
         let mut y = r.y + 7.0;
@@ -145,7 +156,7 @@ impl App {
             self.play(Sfx::Click);
         }
     }
-    fn emp_tab(&mut self, tab: usize, body: Rect) {
+    pub fn emp_tab(&mut self, tab: usize, body: Rect) {
         match tab {
             0 => self.emp_deals(body),
             1 => self.emp_ship(body),

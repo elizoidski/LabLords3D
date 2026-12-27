@@ -56,11 +56,17 @@ pub unsafe fn get_internal_gl<'a>() -> InternalGlContext<'a> {
 }
 
 pub fn screen_width() -> f32 {
-    screen_size().0 / screen_dpi_scale()
+    match &get_context().picture.layer {
+        Some(l) => l.w,
+        None => screen_size().0 / screen_dpi_scale(),
+    }
 }
 
 pub fn screen_height() -> f32 {
-    screen_size().1 / screen_dpi_scale()
+    match &get_context().picture.layer {
+        Some(l) => l.h,
+        None => screen_size().1 / screen_dpi_scale(),
+    }
 }
 
 /// How many real pixels one unit is.
@@ -70,6 +76,13 @@ pub fn screen_height() -> f32 {
 /// screen bigger than 1920 x 1080 it all grows instead, so the text stays readable. `set_menu_scale` makes it bigger or
 /// smaller still, as far as the panels allow. Steps of 1/20 keep the number of font sizes down.
 pub fn screen_dpi_scale() -> f32 {
+    unit_scale() * get_context().picture.layer.as_ref().map_or(1.0, |l| l.k)
+}
+/// The same without the layer that is on.
+pub fn unit_scale() -> f32 {
+    if let Some(k) = get_context().picture.unit {
+        return k;
+    }
     let (w, h) = screen_size();
     let room = (w / 1280.0).min(h / 720.0);
     let small = room.clamp(0.6, 1.0);
@@ -86,12 +99,14 @@ pub(crate) struct Picture {
     want: Option<(u32, u32)>,
     stretch: bool,
     menu: f32,
+    unit: Option<f32>,
+    layer: Option<Layer>,
     pub(crate) target: Option<crate::texture::RenderTarget>,
     copy: Option<crate::material::Material>,
 }
 impl Default for Picture {
     fn default() -> Picture {
-        Picture { want: None, stretch: false, menu: 1.0, target: None, copy: None }
+        Picture { want: None, stretch: false, menu: 1.0, unit: None, layer: None, target: None, copy: None }
     }
 }
 
@@ -105,6 +120,37 @@ pub fn set_picture_size(size: Option<(u32, u32)>, stretch: bool) {
 /// Make everything laid out in units bigger or smaller. 1 is normal.
 pub fn set_menu_scale(k: f32) {
     get_context().picture.menu = k;
+}
+
+/// Set how many real pixels one unit is (a phone knows better how big things have to be), or go back to the rule above.
+pub fn set_unit_scale(k: Option<f32>) {
+    get_context().picture.unit = k;
+}
+
+/// A screen within the screen: what is drawn while it is on believes that the screen is `w` x `h` units. It appears with
+/// its corner at (x, y), `k` times the normal size, and text stays sharp at any size.
+#[derive(Clone, Copy, Debug)]
+pub struct Layer {
+    pub x: f32,
+    pub y: f32,
+    pub k: f32,
+    pub w: f32,
+    pub h: f32,
+}
+/// Turn a layer on (None: off again). They do not nest.
+pub fn set_layer(layer: Option<Layer>) {
+    let c = get_context();
+    if c.picture.layer.take().is_some() {
+        c.gl.pop_model_matrix();
+    }
+    if let Some(l) = layer {
+        let m = glam::Mat4::from_translation(glam::vec3(l.x, l.y, 0.0)) * glam::Mat4::from_scale(glam::vec3(l.k, l.k, 1.0));
+        c.gl.push_model_matrix(m);
+    }
+    c.picture.layer = layer;
+}
+pub fn layer() -> Option<Layer> {
+    get_context().picture.layer
 }
 
 /// The size of the picture in real pixels.

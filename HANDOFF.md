@@ -67,6 +67,37 @@ Where this section and the older notes disagree, this section is right.
 - **Movement** (26 December, `blocky.rs`): `figure` takes a `Pose` with a `Step` (where in the stride) and returns the hands and the upper body; `act` holds the
   pastimes. `LL_MOVES=1` writes every movement as a sheet of steps. `game::FALLEN` (who just went down) is looks only and not saved.
 - **Extras** (26 December, `quirks.rs`): the cat, the fireworks and the visitor. `LL_QUIRKS=1` takes their pictures in the real world.
+- **Phones and tablets** (27 December, `src/touch.rs`, `src/phone.rs`, and the phone parts of `web/lablords.js`): `touch::on()` says if the game is played with
+  fingers. It is on when the device's main pointer is a finger, or by the player's choice (Display and touch). The computer's layout does not change with it off.
+  - `touch.rs` turns fingers into what the interface already knows (`ui.mouse`, `ui.pressed`) and handles the map: `tap_world`, `long_press`, `handle_touch`.
+    `App::sheet` and `strip` draw something as if it had a screen of its own (`window::Layer` in the vendored macroquad), scaled and scrolling under a finger.
+    `roomy` does that for a whole window that is too big for a phone.
+  - Everything that a finger can press has to lie under a `tch.covers(rect)` in the same frame, or the tap goes to the map.
+  - `phone.rs` has the layouts: `draw_phone` instead of the computer's bars, and `phone_menu`, `phone_pause`, `phone_map`, `phone_empire`, `phone_help`,
+    `phone_display`. A new key or button on the computer needs a place there too: the list in `phone_more` is the easy one.
+  - `touch::words` rewrites texts for someone without a keyboard (key names go away, clicks become taps). Add odd ones to `SAY`.
+  - Sizes: a screen of about 740 x 350 units at least, `touch::safe()` for the notch. `measure_screen` picks the size of a unit.
+  - The page turns the canvas by CSS when a phone is held upright (`lay` in lablords.js), draws at no more than 2 pixels per point, asks for full screen, keeps
+    the screen awake, and gives the game one last frame when it goes out of sight, in which it saves (`web::leaving`).
+  - `display::ease` makes the 3D picture smaller when a phone is slow, and takes Ultra Low in the end if the player never picked a level.
+  - Tests: `LL_TOUCH=1` plays with fingers on a computer (the mouse is the finger), with `LL_DPR=2` for the pixels per point and `LL_NOTCH=47` for a notch. With
+    `LL_UI=1` it takes the pictures of the phone's screens too. `LL_THUMB=3000` taps and drags all over the game (`LL_SEED` for other taps). Also try the page
+    itself in a browser's phone view, at 844 x 390, 667 x 375, upright, and as a tablet.
+- **Neon city** (27 December, `src/neon/`): the city behind the loading screens, the title and the menu. It replaces the played city that used to run there.
+  - `city.rs` builds it once from boxes with the light baked in, `cast.rs` has who and what moves, `shaders.rs` the light, the wet street and the glow, `kit.rs` the
+    tools, `sign.bin` the letters of the sign. `mod.rs` puts it together: `draw(dt, a)` each frame (`a` below 1 lets the game show through), `sleep` when a
+    game runs, `firework`, `tell` (what the signs say), `logo`, `frost` (the smeared picture behind the glass panels).
+  - Medium and High draw it whole every frame, with a mirrored picture for the street. If that is too slow it does less, step by step, and in the end paints
+    it once. Low and Ultra Low paint it once and draw only what moves over it. Without working shaders there is a plain skyline (`hud::city_or_skyline`).
+  - `theme::neon(true)` gives the interface the city's colours and glass, for the menu only; the game itself keeps its own look. Colours that belong to
+    one of the two go through `lit()`, `tone()` or `tube()`.
+  - It draws through miniquad directly. `depth_write: false` there also turns the depth test off, so its pipelines all write depth and `mask(false)` holds
+    that back. In the shaders use `pw()` instead of `pow()`: a negative number gives black dots on real graphics cards, though not in software drawing.
+  - Starting a game shows the city for `hud::CURTAIN` seconds and melts into the first street. `draw_loading` is the loading screen of the program: on Windows
+    the sounds are made on a second thread meanwhile. In the browser `web/index.html` shows `web/city.webp`, a picture of the same moment, until the game's first
+    frame calls `gameShown`; both draw the same strip, so change them together.
+  - `LL_CITY=46` (with `LL_TEST=1 LL_SHOT`, and `LL_GFX`, `LL_TOUCH`) takes pictures of the city at that second in all four worlds and of every screen in front of it.
+    `LL_NEON=live`, `still` or `off` picks the way it is drawn.
 - After changing keys or the main loop, start the game and use it by hand (`xdotool` will do): the tests above call the drawing directly and would not notice
   that no key works.
 
@@ -136,8 +167,10 @@ window and need both `LL_TEST=20` and `LL_SHOT=<folder\prefix>` for the pictures
 | `LL_VIS=12` | Draws each view twice, a hair apart, and lists patches that flicker |
 | `LL_FILM=1` | 40 frames of a crew crossing town |
 | `LL_MOVES=1`, `LL_QUIRKS=1` | Sheets of every movement, and the cat, fireworks and visitor in the city |
+| `LL_CITY=46` | The neon city in all worlds, with the title, menu and loading screens |
 | `LL_RES=1` | Goes through the display settings and compares pictures |
 | `LL_BLOCKS=1`, `LL_MODELS=1` | Pictures of each new block and of every model |
+| `LL_THUMB=3000` | Random taps and drags with touch controls; add `LL_TOUCH=1 LL_W=506 LL_H=234 LL_DPR=0.6` |
 | `LL_DELETE=1` | Sells every building at once and plays on for two minutes |
 | `LL_PICK=1` | Simulated clicks on 3D buildings and crew |
 | `LL_PERF=1` | Frame time at several zooms |

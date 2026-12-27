@@ -273,7 +273,7 @@ impl App {
         let text_h = lines(&self.ui, &text, tw, 18) as f32 * 22.5;
         let opts_h = if d.result.is_some() { 62.0 + parts.len() as f32 * 20.0 } else { d.opts.len() as f32 * 40.0 };
         let h = (132.0 + text_h + 14.0 + opts_h + 12.0).max(340.0);
-        let r = Rect::new((sw - w) / 2.0, ((sh - h) / 2.0).max(TOP_H + 8.0), w, h);
+        let r = Rect::new((sw - w) / 2.0, ((sh - h) / 2.0).max(if touch::on() { 8.0 } else { top_h() + 8.0 }), w, h);
         epic_frame(r, accent, t);
 
         // the person, in front of where they live
@@ -413,7 +413,7 @@ impl App {
                 continue;
             }
             let (x, y) = v.w2sh(n.x, n.y, 29.0);
-            if x < -20.0 || y < TOP_H || x > sw - SIDE_W + 20.0 || y > sh + 20.0 {
+            if x < -20.0 || y < top_h() || x > sw - self.side_w() + 20.0 || y > sh + 20.0 {
                 continue;
             }
             let k = v.scale(n.x, n.y);

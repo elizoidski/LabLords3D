@@ -11,6 +11,7 @@ use crate::theme::MUTED;
 use crate::*;
 use macroquad::window::{set_menu_scale, set_picture_size};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Display {
@@ -30,7 +31,7 @@ pub struct Display {
     /// Windows: a full screen window that the graphics driver does not take over
     pub compat: bool,
 }
-const NORMAL: Display = Display { fs: false, res: None, stretch: false, detail: 100, smooth: 0, menu: 100, vsync: true, compat: false };
+pub const NORMAL: Display = Display { fs: false, res: None, stretch: false, detail: 100, smooth: 0, menu: 100, vsync: true, compat: false };
 static NOW: Mutex<Display> = Mutex::new(NORMAL);
 
 pub const LEAST: (u32, u32) = (800, 450);
@@ -49,8 +50,8 @@ const SIZES: [(Option<(u32, u32)>, &str); 12] = [
     (Some((3840, 2160)), "3840 x 2160"),
     (Some((5120, 1440)), "5120 x 1440"),
 ];
-const SMOOTH: [(u32, &str); 4] = [(0, "Automatic"), (1, "Off"), (2, "2x"), (4, "4x")];
-const MENUS: [u32; 6] = [80, 90, 100, 110, 125, 150];
+pub const SMOOTH: [(u32, &str); 4] = [(0, "Automatic"), (1, "Off"), (2, "2x"), (4, "4x")];
+pub const MENUS: [u32; 6] = [80, 90, 100, 110, 125, 150];
 
 pub fn get() -> Display {
     *NOW.lock().unwrap()
@@ -125,9 +126,18 @@ pub fn first_size() -> (i32, i32) {
     (w, h)
 }
 
+/// How far the 3D picture was made smaller to keep a phone smooth: 0 not at all, up to 2.
+static EASE: AtomicU8 = AtomicU8::new(0);
+
 /// How big the 3D picture is for a screen picture of this many pixels.
 pub fn scene_size(w: f32, h: f32) -> (u32, u32) {
-    let k = get().detail as f32 / 100.0;
+    let detail = get().detail;
+    if touch::on() && detail == 100 && !std::env::var("LL_TEST").is_ok() {
+        // phones have more pixels than anybody can see and a small battery: only the menus get all of them
+        let k = (1_050_000.0 / (w * h)).sqrt().min(1.0) * [1.0, 0.8, 0.64][EASE.load(Relaxed).min(2) as usize];
+        return ((w * k).round().max(16.0) as u32, (h * k).round().max(16.0) as u32);
+    }
+    let k = detail as f32 / 100.0;
     // no more than twice a 4K screen: beyond that graphics cards run out of memory. The full size always goes, though
     let k = k.min((16_600_000.0 / (w * h)).sqrt().max(1.0)).min((8192.0 / w.max(h)).max(1.0));
     ((w * k).round().max(16.0) as u32, (h * k).round().max(16.0) as u32)
@@ -187,12 +197,39 @@ impl App {
             set_picture_size(d.res.filter(|_| t.fs), d.stretch);
         }
         set_menu_scale(d.menu as f32 / 100.0);
+        if touch::on() {
+            // (what was picked for a monitor says nothing about a phone)
+            set_picture_size(None, false);
+        }
         if t.dirty && !is_mouse_button_down(MouseButton::Left) {
             t.dirty = false;
             keep();
         }
     }
-    fn set_display(&mut self, d: Display) {
+    /// On phones: when it does not run smoothly, make the 3D picture smaller, and in the end take the lightest graphics
+    /// unless the player picked a level.
+    pub fn ease(&mut self) {
+        let ft = get_frame_time();
+        // (the first seconds of a game are spent building the city)
+        if !touch::on() || self.state != State::Play || self.g.as_ref().is_none_or(|g| g.t < 8.0) || low::ultra() || std::env::var("LL_TEST").is_ok() {
+            return;
+        }
+        // (a hiccup of half a second is something loading, not a slow phone)
+        let slow = &mut self.post.slow;
+        *slow = if ft > 1.0 / 38.0 && ft < 0.5 { *slow + ft } else { (*slow - ft * 0.7).max(0.0) };
+        if *slow < 3.0 {
+            return;
+        }
+        *slow = 0.0;
+        let step = EASE.load(Relaxed);
+        if step < 2 && get().detail == 100 {
+            EASE.store(step + 1, Relaxed);
+        } else if ft > 1.0 / 27.0 && !low::chosen() {
+            self.set_graphics(low::Gfx::Ultra);
+            self.g.as_mut().unwrap().toast("Lighter graphics now, to keep it smooth.", false);
+        }
+    }
+    pub fn set_display(&mut self, d: Display) {
         if d != get() {
             put(d);
             self.hud.told.dirty = true;
@@ -265,8 +302,8 @@ impl App {
                 page.size[i].clear();
             }
             let on = page.at == Some(i);
-            fill(b, RAD_S, WELL, WELL);
-            edge(b, RAD_S, 1.0, if on { ACID } else { hair(0.2) });
+            well(b);
+            edge(b, 4.0, 1.0, if on { ACID } else { hair(0.2) });
             let s = format!("{}{}", page.size[i], if on && get_time() % 1.0 < 0.5 { "|" } else { "" });
             self.ui.text(&s, b.x + 12.0, b.y + 20.5, 16, INK);
         }
@@ -343,6 +380,13 @@ impl App {
                 self.ui.tip(b, "Try this if full screen flickers, tears or shows broken parts.");
             }
         }
+        if WEB {
+            // (a laptop with a touch screen counts as a computer until told otherwise)
+            let b = Rect::new(x, y, iw, rh);
+            if self.ui.switch(b, Ic::Aim, "Touch controls, as on a phone", touch::on()) {
+                touch::choose(1);
+            }
+        }
         let by = r.y + r.h - 46.0;
         if self.ui.button(Rect::new(x, by, half, 34.0), "Back to normal", Display { fs: d.fs, ..NORMAL } != d, rgba(ACID, 0.3)) {
             d = Display { fs: d.fs, ..NORMAL };
@@ -366,7 +410,10 @@ pub async fn check(app: &mut App, shot: &str) {
     let draw = |app: &mut App, what: usize| {
         clear_background(BLACK);
         match what {
-            0 => app.draw_menu(),
+            0 => {
+                app.draw_city(0.0);
+                app.draw_menu();
+            }
             1 => {
                 app.draw_world();
                 app.draw_hud();

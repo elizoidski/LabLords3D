@@ -5,6 +5,22 @@ Pick one of six leaders, run one crime empire built on 38 drug labs across five 
 invent your own street variants, cut deals, sell on the dark web, launder the money, keep the police off your
 back, and take the whole city from six rival gangs, allies included. There is no story.
 
+## v3.2: Pocket City
+- **A neon city welcomes you.** The title, the menu and the loading screens now play in front of a living 3D neon city, and the menu wears its colours. Each
+  of the four worlds has its own sky: sunset, desert red, a snowy night and green rain. The crew looks at your pointer, the big sign shows the money of your last
+  save, the news talks about the leader you picked, and a click next to the menu sets off fireworks.
+- **Lab Lords on phones and tablets.** The browser version now plays with fingers: open its page on the phone and tap. Every panel, every button and all
+  21 Empire tabs are there, laid out anew for a small screen. Nothing was left out.
+- One finger moves the city, two fingers zoom. Tap to pick, tap again to send, hold and drag for a box around crew, hold a button to read what it does.
+  A building is dragged into place and then built with a button. More > Help lists every move.
+- Held upright, the game lies down sideways by itself, also with turning locked. On Android the first tap goes to full screen. On an iPhone or iPad use
+  Share, then Add to Home Screen, and start it from there: then nothing is in the way.
+- The game saves itself when you leave the page or lock the phone, since phones close pages nobody looks at.
+- Phones get a lighter 3D picture while the buttons and letters stay sharp. If it still runs slowly, it takes lighter graphics by itself.
+- Touch controls can be turned on or off by hand, and the buttons made bigger or smaller: pause menu, Display and touch.
+- Small things: tap a raid or police note to fly there, the phone buzzes for alarms and explosions (Android), Skeeter tells you what happened while you were
+  gone, and a good shake of an Android phone makes the crew dance.
+
 ## v3.1: Everybody Moves
 - **Display settings (F4, the menu or the pause menu).** Pick a resolution from a list or type your own (800 x 450 up to 7680 x 4320), and keep
   its shape with black bars or stretch it. The sharpness of the 3D picture, smooth edges, the size of the menus and V-sync are set on their own.
@@ -61,10 +77,10 @@ original v9 code. The one rule change is how crew walk (below).
 - Every gang's crew walks straight through buildings and walls. Other rules, prices and AI are unchanged.
 
 ## Play in the browser
-**https://elizoidski.github.io/LabLords3D/** is the same game with nothing to download. It needs a computer with a mouse and
-keyboard and a current Chrome, Edge or Firefox. F5 or the pause menu saves, as in the Windows version, but the slot is kept by that browser on
-that computer: clearing the site's data deletes it, and it is separate from the Windows version's save. Alt+1..0 saves a crew
-group, because browsers keep Ctrl+number for their tabs.
+**https://elizoidski.github.io/LabLords3D/** is the same game with nothing to download. It has the autosave too; Discord
+presence is only in the Windows version. It works on computers, tablets and phones with a current Chrome, Edge, Firefox or Safari. F5 or the pause
+menu saves, but the slot is kept by that browser on that computer: clearing the site's data deletes it, and it is separate from the Windows
+version's saves. Alt+1..0 saves a crew group, because browsers keep Ctrl+number for their tabs.
 
 ## Play on Windows
 Double-click `LabLords3D.exe` (Windows 10/11, no install). F11 toggles fullscreen, F4 opens the display settings (resolution and more). Save with F5 or from the pause menu, then press Continue in the main menu. Each save replaces the last. The game also saves by itself every three minutes of play, in a slot of its own, so it never replaces your save. Continue goes on with the newer of the two, and the other has its own button. The slots are the files `LabLords3D.save` and `LabLords3D.auto.save` next to the game.

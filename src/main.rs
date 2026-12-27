@@ -29,12 +29,15 @@ mod land;
 mod low;
 mod life;
 mod nav;
+mod neon;
 mod portraits;
+mod phone;
 mod post;
 #[cfg(windows)]
 mod presence;
 mod render;
 mod theme;
+mod touch;
 mod town;
 mod trailer;
 mod ui7;
@@ -112,9 +115,9 @@ fn cursor_near_window() -> bool {
 /// The browser version? It has no window to close, and the browser keeps Ctrl+number for its tabs.
 const WEB: bool = cfg!(target_arch = "wasm32");
 
-const TOP_H: f32 = 56.0;
+/// Width of the panel on the right (`side_w` knows if it is there).
 const SIDE_W: f32 = 300.0;
-const MINI: f32 = 216.0;
+use touch::{mini_w, top_h};
 
 struct Ui {
     title: Font,
@@ -127,20 +130,24 @@ struct Ui {
     maxy: std::cell::Cell<f32>,
     /// v9: only this area takes the mouse while set (scrolled panels)
     clip: Option<Rect>,
+    /// a finger that is down on a panel: where it went down, where it is, and if it moves sideways (touch.rs)
+    finger: Option<(Vec2, Vec2, bool)>,
     /// eased values and the tooltip (theme.rs)
     kit: theme::Kit,
 }
 impl Ui {
     fn text(&self, s: &str, x: f32, y: f32, size: u16, col: Color) -> f32 {
+        let s = &*touch::words(s);
         if y > self.maxy.get() {
             self.maxy.set(y);
         }
-        draw_text_ex(s, x.round(), y.round(), TextParams { font: Some(&self.body), font_size: size, color: col, ..Default::default() }).width
+        draw_text_ex(s, x.round(), y.round(), TextParams { font: Some(&self.body), font_size: size, color: theme::tone(col), ..Default::default() }).width
     }
     fn title(&self, s: &str, x: f32, y: f32, size: u16, col: Color) -> f32 {
         draw_text_ex(s, x.round(), y.round(), TextParams { font: Some(&self.title), font_size: size, color: col, ..Default::default() }).width
     }
     fn measure(&self, s: &str, size: u16) -> f32 {
+        let s = &*touch::words(s);
         measure_text(s, Some(&self.body), size, 1.0).width
     }
     fn measure_title(&self, s: &str, size: u16) -> f32 {
@@ -148,6 +155,7 @@ impl Ui {
     }
     /// Word-wrapped text; returns the y after the last line.
     fn wrap(&self, s: &str, x: f32, mut y: f32, w: f32, size: u16, col: Color) -> f32 {
+        let s = &*touch::words(s);
         let lh = size as f32 * 1.25;
         let mut line = String::new();
         for word in s.split(' ') {
@@ -251,7 +259,6 @@ struct App {
     /// control tips in the top left: (text, age), and which ones already showed
     tips: Vec<(String, f32)>,
     tips_seen: Vec<&'static str>,
-    demo_t: f32,
     /// the title screen is up (before the menu)
     title: bool,
     sfx: Vec<Sound>,
@@ -290,6 +297,8 @@ struct App {
     photo: bool,
     /// the map, area titles, fades and settings (hud.rs)
     hud: hud::Hud,
+    /// fingers, and what is open on a phone (touch.rs)
+    tch: touch::Touch,
 }
 
 fn cap_first(s: &str) -> String {
@@ -393,7 +402,8 @@ impl App {
         self.autosave_done(true);
         self.hud.saved = None;
         self.hud.auto_t = 0.0;
-        self.hud.demo = None;
+        // (the neon city stays up for a moment while the streets behind it are laid)
+        self.hud.curtain = hud::CURTAIN;
         self.ui.snap("end", 0.0);
         self.help = false;
         self.sel.clear();
@@ -414,8 +424,11 @@ impl App {
         self.cy = self.cy.clamp(0.0, WH);
     }
     fn over_ui(&self, p: Vec2) -> bool {
+        if touch::on() {
+            return self.tch.over(p);
+        }
         let sw = screen_width();
-        self.g.as_ref().map(|g| g.decision.is_some()).unwrap_or(false) || self.talk_open().map(|r| r.contains(p) || Self::talk_face(r).contains(p)).unwrap_or(false) || (self.panel.is_some() && self.empire_rect().contains(p)) || p.y < TOP_H || p.x > sw - SIDE_W || self.mini_frame().contains(p) || self.hud.map || (self.paused && self.pause_rect().contains(p))
+        self.g.as_ref().map(|g| g.decision.is_some()).unwrap_or(false) || self.talk_open().map(|r| r.contains(p) || Self::talk_face(r).contains(p)).unwrap_or(false) || (self.panel.is_some() && self.empire_rect().contains(p)) || p.y < top_h() || p.x > sw - SIDE_W || self.mini_frame().contains(p) || self.hud.map || (self.paused && self.pause_rect().contains(p))
     }
 
     fn ent_at(g: &Game, wx: f32, wy: f32) -> Option<u32> {
@@ -474,7 +487,7 @@ impl App {
         }
         // formation: a wide block facing the way you're moving, tough melee up front,
         // shooters behind, medics at the back
-        let force = is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt);
+        let force = is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt) || (touch::on() && self.tch.walk);
         let attack = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
         let mut list: Vec<(u32, i32, f32, f32)> = us.iter().filter_map(|id| g.get(*id)).map(|u| {
             let ut = u.ut().unwrap();
@@ -542,6 +555,7 @@ impl App {
             return;
         }
         let v = self.view();
+        let side = self.side_w();
         if btn == MouseButton::Left && !shift && self.mode == Mode::None && Self::pick(self.g.as_ref().unwrap(), &v, sx, sy).is_none() && self.folk_click(&v, sx, sy) {
             return;
         }
@@ -640,7 +654,7 @@ impl App {
                 if self.last_click.1 == id && now - self.last_click.0 < 0.35 {
                     // double-click: every building of that type on screen
                     let k = g.get(id).unwrap().kind;
-                    let area = Rect::new(0.0, TOP_H, screen_width() - SIDE_W, screen_height() - TOP_H);
+                    let area = Rect::new(0.0, top_h(), screen_width() - side, screen_height() - top_h());
                     self.marks.extend(g.ents.iter().filter(|e| e.kind == k && Game::sell_value(e).is_some() && area.contains(v.w2s(e.x, e.y).into())).map(|e| e.id));
                     self.last_click = (0.0, 0);
                 } else {
@@ -670,7 +684,7 @@ impl App {
             if self.last_click.1 == id && now - self.last_click.0 < 0.35 {
                 // double-click: every crew member of that type on screen
                 if let Some(k) = g.get(id).filter(|e| e.f == 0 && !e.is_b()).map(|e| e.kind) {
-                    let area = Rect::new(0.0, TOP_H, screen_width() - SIDE_W, screen_height() - TOP_H);
+                    let area = Rect::new(0.0, top_h(), screen_width() - side, screen_height() - top_h());
                     self.sel = g.ents.iter().filter(|e| e.f == 0 && e.kind == k && area.contains(v.w2sh(e.x, e.y, 14.0).into())).map(|e| e.id).collect();
                     self.last_click = (0.0, 0);
                     g.sfx(Sfx::Click);
@@ -721,7 +735,7 @@ impl App {
         if my >= sh - 3.0 { ey += sp; }
         // only while the pointer really is at the edge: once it leaves the window the last
         // position we were told about stays stuck there, and the map would scroll forever
-        if (ex != 0.0 || ey != 0.0) && cursor_near_window() {
+        if (ex != 0.0 || ey != 0.0) && !touch::on() && cursor_near_window() {
             self.cx += ex;
             self.cy += ey;
         }
@@ -729,7 +743,7 @@ impl App {
         if is_key_down(KeyCode::PageDown) { render::set_tilt(render::tilt() - dt * 0.6); }
         if is_key_pressed(KeyCode::End) { render::set_tilt(render::PITCH); }
         // on a slow PC, say once that there is a lighter setting
-        if !low::ultra() && !self.post.auto_off && std::env::var("LL_TEST").is_err() {
+        if !low::ultra() && !self.post.auto_off && !touch::on() && std::env::var("LL_TEST").is_err() {
             self.post.slow = if get_frame_time() > 1.0 / 30.0 { self.post.slow + get_frame_time().min(0.25) } else { (self.post.slow - get_frame_time()).max(0.0) };
             if self.post.slow > 6.0 {
                 self.post.auto_off = true;
@@ -855,6 +869,11 @@ impl App {
                 self.start_place(items[i]);
             }
         }
+        if touch::on() {
+            self.handle_touch(dt);
+            self.clamp_cam();
+            return;
+        }
         // wheel zoom around cursor (or scroll the Empire panel)
         let wh = mouse_wheel().1;
         if wh != 0.0 && self.panel.is_some() && self.empire_rect().contains(m) {
@@ -876,8 +895,8 @@ impl App {
         // minimap
         let mini = self.mini_rect();
         if is_mouse_button_down(MouseButton::Left) && !self.hud.map && mini.contains(m) && self.drag.is_none() && !(self.panel.is_some() && self.empire_rect().contains(m)) {
-            self.cx = (mx - mini.x) / MINI * WW;
-            self.cy = (my - mini.y) / MINI * WH;
+            self.cx = (mx - mini.x) / mini_w() * WW;
+            self.cy = (my - mini.y) / mini_w() * WH;
         }
         // world pointer
         for btn in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
@@ -900,65 +919,70 @@ impl App {
                 }
             }
             if is_mouse_button_released(d.btn) {
-                finish = Some((d.sx, d.sy, d.btn, d.moved, d.boxing));
+                finish = Some(d.moved);
             }
         }
-        if let Some((sx, sy, btn, moved, boxing)) = finish {
-            self.drag = None;
-            if boxing {
-                let v = self.view();
-                let area = Rect::new(sx.min(mx), sy.min(my), (sx - mx).abs(), (sy - my).abs());
-                let g = self.g.as_mut().unwrap();
-                if self.mode == Mode::Delete {
-                    let got = g.ents.iter().filter(|e| Game::sell_value(e).is_some() && area.contains(v.w2s(e.x, e.y).into())).map(|e| e.id);
-                    let n = self.marks.len();
-                    if shift {
-                        got.for_each(|id| {
-                            self.marks.remove(&id);
-                        });
-                    } else {
-                        self.marks.extend(got);
-                    }
-                    if self.marks.len() != n {
-                        g.sfx(Sfx::Click);
-                    }
-                    return;
-                }
-                let got: Vec<u32> = g.ents.iter().filter(|e| e.f == 0 && !e.is_b() && (area.contains(v.w2sh(e.x, e.y, 14.0).into()) || area.contains(v.w2s(e.x, e.y).into()))).map(|e| e.id).collect();
-                if !got.is_empty() {
-                    g.sfx(Sfx::Click);
-                }
-                if shift {
-                    for id in got {
-                        if !self.sel.contains(&id) {
-                            self.sel.push(id);
-                        }
-                    }
-                } else {
-                    self.sel = got;
-                }
-            } else if btn == MouseButton::Left && moved && matches!(self.mode, Mode::Place(BT::Wall) | Mode::Place(BT::Spikes)) {
-                let Mode::Place(k) = self.mode else { unreachable!() };
-                let v = self.view();
-                let (ax, ay) = v.s2w(sx, sy);
-                let (bx, by) = v.s2w(mx, my);
-                let g = self.g.as_mut().unwrap();
-                let n = g.place_line(k, ax, ay, bx, by);
-                if n > 0 {
-                    g.sfx(Sfx::Build);
-                    g.toast(&format!("Placed {} x {}.", n, k.d().name), false);
-                } else {
-                    g.sfx(Sfx::Err);
-                    g.toast("Couldn't place any there. Stay inside your turf and keep clear of buildings.", true);
-                }
-                if !shift {
-                    self.mode = Mode::None;
-                }
-            } else if !moved {
-                self.click_world(sx, sy, btn, shift);
-            }
+        if let Some(moved) = finish
+            && let Some(d) = self.drag.take()
+        {
+            if moved { self.drag_done(d, m, shift) } else { self.click_world(d.sx, d.sy, d.btn, shift) }
         }
         self.clamp_cam();
+    }
+
+    /// A box or a line of walls was drawn from where `d` began to (mx, my).
+    fn drag_done(&mut self, d: Drag, to: Vec2, shift: bool) {
+        let (Drag { sx, sy, btn, boxing, .. }, mx, my) = (d, to.x, to.y);
+        if boxing {
+            let v = self.view();
+            let area = Rect::new(sx.min(mx), sy.min(my), (sx - mx).abs(), (sy - my).abs());
+            let g = self.g.as_mut().unwrap();
+            if self.mode == Mode::Delete {
+                let got = g.ents.iter().filter(|e| Game::sell_value(e).is_some() && area.contains(v.w2s(e.x, e.y).into())).map(|e| e.id);
+                let n = self.marks.len();
+                if shift {
+                    got.for_each(|id| {
+                        self.marks.remove(&id);
+                    });
+                } else {
+                    self.marks.extend(got);
+                }
+                if self.marks.len() != n {
+                    g.sfx(Sfx::Click);
+                }
+                return;
+            }
+            let got: Vec<u32> = g.ents.iter().filter(|e| e.f == 0 && !e.is_b() && (area.contains(v.w2sh(e.x, e.y, 14.0).into()) || area.contains(v.w2s(e.x, e.y).into()))).map(|e| e.id).collect();
+            if !got.is_empty() {
+                g.sfx(Sfx::Click);
+            }
+            if shift {
+                for id in got {
+                    if !self.sel.contains(&id) {
+                        self.sel.push(id);
+                    }
+                }
+            } else {
+                self.sel = got;
+            }
+        } else if btn == MouseButton::Left && matches!(self.mode, Mode::Place(BT::Wall) | Mode::Place(BT::Spikes)) {
+            let Mode::Place(k) = self.mode else { unreachable!() };
+            let v = self.view();
+            let (ax, ay) = v.s2w(sx, sy);
+            let (bx, by) = v.s2w(mx, my);
+            let g = self.g.as_mut().unwrap();
+            let n = g.place_line(k, ax, ay, bx, by);
+            if n > 0 {
+                g.sfx(Sfx::Build);
+                g.toast(&format!("Placed {} x {}.", n, k.d().name), false);
+            } else {
+                g.sfx(Sfx::Err);
+                g.toast("Couldn't place any there. Stay inside your turf and keep clear of buildings.", true);
+            }
+            if !shift {
+                self.mode = Mode::None;
+            }
+        }
     }
 
     /// Change the graphics level and remember it for next time.
@@ -1648,6 +1672,13 @@ impl App {
                 }
                 played[i] = true;
                 n += 1;
+                // felt as well as heard, on a phone that can
+                match s {
+                    Sfx::Boom => touch::buzz(35),
+                    Sfx::Alarm => touch::buzz(180),
+                    Sfx::Done => touch::buzz(18),
+                    _ => {}
+                }
                 if let Some(snd) = self.sfx.get(i) {
                     play_sound(snd, PlaySoundParams { looped: false, volume: if s == Sfx::Shot { 0.25 } else { 0.45 } * self.hud.vol[1] });
                 }
@@ -1661,21 +1692,31 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         {
             web::playing(self.state == State::Play && self.g.as_ref().is_some_and(|g| g.over == 0 && self.hud.saved != Some(g.t)));
+            // (a phone may close the page as soon as nobody looks at it)
+            if web::leaving() && self.state == State::Play && self.g.as_ref().is_some_and(|g| g.decision.is_none()) {
+                self.autosave_after(5.0);
+            }
+            self.welcome_back(web::leaving());
         }
+        theme::neon(self.state == State::Menu);
         self.ui.mouse = mouse_position().into();
         self.ui.pressed = is_mouse_button_pressed(MouseButton::Left);
+        self.touch_tick();
         if is_key_pressed(KeyCode::F11) || (is_key_pressed(KeyCode::Enter) && is_key_down(KeyCode::LeftAlt)) {
             self.toggle_fs();
         }
         self.display_tick();
+        self.ease();
         // the display settings: everything else waits, and gets no clicks or keys
         if self.hud.display.is_some() {
-            if self.g.is_some() && (self.state != State::Menu || self.demo_load() >= 1.0) {
-                self.draw_world();
+            clear_background(BLACK);
+            if self.state == State::Menu {
+                self.draw_city(dt);
             } else {
-                clear_background(BLACK);
+                self.draw_world();
             }
-            self.draw_display();
+            self.roomy("display", 664.0, if touch::on() { 400.0 } else { 0.0 }, |a| if touch::on() { a.phone_display() } else { a.draw_display() });
+            self.tch.frame_done();
             self.update_audio(dt);
             return;
         }
@@ -1684,26 +1725,40 @@ impl App {
         }
         match self.state {
             State::Menu => {
-                // v9: the city plays behind the title and the menu, once it has been made
-                let ready = self.demo_load();
+                // the neon city lives behind the title and the menu (neon/)
                 clear_background(BLACK);
-                if ready >= 1.0 {
-                    self.demo_tick(dt);
-                }
-                // (now and then the city behind the menu is made anew)
-                if self.g.is_some() && ready >= 1.0 {
-                    self.draw_world();
-                } else {
-                    self.draw_waking(ready);
-                }
+                self.draw_city(dt);
                 if self.title {
+                    self.tch.covers(Rect::new(0.0, 0.0, screen_width(), screen_height()));
                     self.draw_title();
-                    if get_last_key_pressed().is_some() || is_mouse_button_pressed(MouseButton::Left) {
+                    if get_last_key_pressed().is_some() || self.ui.pressed {
                         self.title = false;
+                        self.ui.pressed = false;
+                        self.ui.snap("menu", 0.0);
+                        for k in [0.2, 0.5, 0.8] {
+                            neon::firework(vec2(screen_width() * k, screen_height() * 0.16));
+                        }
                         self.play(Sfx::Click);
                     }
                 } else {
                     self.draw_menu();
+                    if self.ui.pressed && self.state == State::Menu && !theme::on_glass(self.ui.mouse) {
+                        // (a click beside the panels)
+                        neon::firework(self.ui.mouse);
+                    }
+                }
+            }
+            // a game that has just been started: the world is made ready behind the loading screen, and waits
+            _ if self.hud.curtain > 0.0 => {
+                self.ui.pressed = false;
+                // (the first picture comes at once; the streets take a moment)
+                if self.hud.curtain < hud::CURTAIN {
+                    self.draw_world();
+                }
+                self.draw_waking(dt, 1.0 - self.hud.curtain / hud::CURTAIN);
+                self.hud.curtain -= dt;
+                if self.hud.curtain <= 0.0 {
+                    neon::sleep();
                 }
             }
             State::Play | State::End => {
@@ -1755,6 +1810,10 @@ impl App {
                 }
                 self.draw_world();
                 if self.photo && self.state == State::Play && self.cine.is_none() && !self.g.as_ref().is_some_and(|g| g.decision.is_some()) {
+                    if touch::on() {
+                        self.phone_photo();
+                    }
+                    self.tch.frame_done();
                     return;
                 }
                 self.draw_land();
@@ -1770,7 +1829,7 @@ impl App {
                 self.draw_hud();
                 if deciding {
                     self.ui.pressed = pressed;
-                    self.draw_decision();
+                    if touch::on() { self.phone_decision() } else { self.draw_decision() }
                 }
                 if self.state == State::Play && !deciding {
                     self.tips_tick(dt);
@@ -1787,7 +1846,7 @@ impl App {
                     self.draw_subtitle();
                 }
                 if self.state == State::End {
-                    self.draw_end();
+                    self.roomy("end", 850.0, 440.0, |a| a.draw_end());
                 }
             }
         }
@@ -1795,12 +1854,17 @@ impl App {
             // back to the menu
             self.hud.quit = false;
             self.state = State::Menu;
+            self.ui.snap("menu", 0.0);
             self.g = None;
             self.paused = false;
             self.cine = None;
             self.tut = None;
             self.voice.stop();
             self.hud.fresh();
+        }
+        self.tch.frame_done();
+        if self.hud.curtain > 0.0 && self.state != State::Menu {
+            self.hud.fade = 0.0;
         }
         if self.hud.fade > 0.0 {
             theme::dim_black(theme::smooth(self.hud.fade));
@@ -1811,6 +1875,7 @@ impl App {
 }
 
 fn conf() -> Conf {
+    touch::start();
     low::start();
     display::start();
     let size = display::first_size();
@@ -1940,33 +2005,56 @@ async fn main() {
         return;
     }
 
-    // loading screen while the music renders
-    clear_background(c(0x0b0e12));
-    draw_text_ex("LAB LORDS", 40.0, 90.0, TextParams { font: Some(&title), font_size: 48, color: ACID, ..Default::default() });
-    draw_text_ex("Mixing the soundtrack...", 40.0, 130.0, TextParams { font: Some(&body), font_size: 22, color: INK, ..Default::default() });
-    next_frame().await;
-
     let mut sfx = vec![];
     let mut amb: Vec<Sound> = vec![];
     let mut mus_base = None;
     let mut mus_heat = None;
     let mut mus_extra: Vec<Sound> = vec![];
     if test.is_none() || std::env::var("LL_AUDIO").is_ok() {
-        for k in 0..12u8 {
-            if let Ok(s) = load_sound_from_bytes(&audio::sfx(k)).await {
-                sfx.push(s);
-            }
-        }
-        for k in 0..audio::CITY_N as u8 {
-            if let Ok(s) = load_sound_from_bytes(&audio::city(k)).await {
-                amb.push(s);
-            }
-        }
-        mus_base = load_sound_from_bytes(&audio::music_base()).await.ok();
-        mus_heat = load_sound_from_bytes(&audio::music_heat()).await.ok();
-        for bytes in [audio::music_calm(), audio::music_tense(), audio::music_police(), audio::music_raid()] {
-            if let Ok(s) = load_sound_from_bytes(&bytes).await {
-                mus_extra.push(s);
+        // every sound is worked out here, behind the loading screen: the effects, the city, then the music
+        const N: usize = 12 + audio::CITY_N + 6;
+        let make = |k: usize| match k {
+            0..12 => audio::sfx(k as u8),
+            k if k < N - 6 => audio::city((k - 12) as u8),
+            k => [audio::music_base, audio::music_heat, audio::music_calm, audio::music_tense, audio::music_police, audio::music_raid][k + 6 - N](),
+        };
+        // (on the side, so that the city on the loading screen keeps moving; a browser has to take turns)
+        #[cfg(not(target_arch = "wasm32"))]
+        let made = {
+            let (to, from) = std::sync::mpsc::channel();
+            std::thread::spawn(move || (0..N).all(|k| to.send(make(k)).is_ok()));
+            from
+        };
+        let mut k = 0;
+        while k < N {
+            hud::draw_loading(&title, &body, k as f32 / N as f32, get_frame_time().min(0.05));
+            next_frame().await;
+            #[cfg(target_arch = "wasm32")]
+            let ready = std::iter::once(make(k));
+            #[cfg(not(target_arch = "wasm32"))]
+            let ready = made.try_iter();
+            for bytes in ready {
+                // (a browser takes a few frames to take a sound in, and those need a picture too)
+                let mut taken = std::pin::pin!(load_sound_from_bytes(&bytes));
+                let sound = loop {
+                    match taken.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+                        std::task::Poll::Ready(s) => break s,
+                        std::task::Poll::Pending => {
+                            hud::draw_loading(&title, &body, k as f32 / N as f32, get_frame_time().min(0.05));
+                            next_frame().await;
+                        }
+                    }
+                };
+                if let Ok(s) = sound {
+                    match k {
+                        0..12 => sfx.push(s),
+                        k if k < N - 6 => amb.push(s),
+                        k if k == N - 6 => mus_base = Some(s),
+                        k if k == N - 5 => mus_heat = Some(s),
+                        _ => mus_extra.push(s),
+                    }
+                }
+                k += 1;
             }
         }
     }
@@ -2030,7 +2118,6 @@ async fn main() {
         haggle_age: 0.0,
         tips: vec![],
         tips_seen: vec![],
-        demo_t: 0.0,
         title: true,
         sfx,
         end_t: 0.0,
@@ -2054,7 +2141,10 @@ async fn main() {
         scene_parts: 0,
         photo: false,
         hud: hud::Hud::new(),
+        tch: Default::default(),
     };
+    // (the title takes over from the loading screen without a blink)
+    app.hud.fade = 0.0;
 
     // Headless self-test: LL_TEST=<seconds> simulates a game, then saves screenshots.
     if let Ok(out) = std::env::var("LL_TRAILER") {
@@ -2065,31 +2155,36 @@ async fn main() {
         println!("save check: {}", app.save_check().map(|_| "ok".to_string()).unwrap_or_else(|e| format!("FAILED {e}")));
         return;
     }
+    if std::env::var("LL_CITY").is_ok() {
+        return hud::city_shots(&mut app, &std::env::var("LL_SHOT").unwrap_or_else(|_| "/tmp/ll".into())).await;
+    }
     if let Some(secs) = test {
         let secs: f32 = secs.parse().unwrap_or(300.0);
         let shot = std::env::var("LL_SHOT").unwrap_or_else(|_| "/tmp/ll".into());
         if let Ok(l) = std::env::var("LL_LEADER") {
             set_leader(l.parse().unwrap_or(0));
         }
-        // v9: title and menu over the live city
-        let t0 = get_time();
-        app.demo_tick(1.0 / 60.0);
-        eprintln!("demo city ready in {:.2}s", get_time() - t0);
-        for _ in 0..30 {
-            app.demo_tick(1.0 / 30.0);
-        }
-        for nm in ["title", "menu"] {
-            for _ in 0..2 {
+        // title, menu and loading screen in front of the neon city
+        for nm in ["title", "menu", "waking"] {
+            for k in 0..3 {
                 clear_background(BLACK);
-                app.draw_world();
-                if nm == "title" { app.draw_title() } else { app.draw_menu() }
+                match nm {
+                    "waking" => app.draw_waking(1.0, 0.6),
+                    _ => app.draw_city(1.0),
+                }
+                match nm {
+                    "title" => app.draw_title(),
+                    "menu" => app.draw_menu(),
+                    _ => {}
+                }
+                if k == 2 {
+                    get_screen_data().export_png(&format!("{}_{}.png", shot, nm));
+                }
                 next_frame().await;
             }
-            clear_background(BLACK);
-            app.draw_world();
-            if nm == "title" { app.draw_title() } else { app.draw_menu() }
-            get_screen_data().export_png(&format!("{}_{}.png", shot, nm));
         }
+        neon::sleep();
+        theme::neon(false);
         app.g = None;
         if let Ok(b) = std::env::var("LL_BIOME") {
             set_biome(b.parse().unwrap_or(0));
@@ -3216,22 +3311,17 @@ async fn main() {
         return;
     }
 
-    // LL_IDLE: the menu left open past five minutes, then the game over screen's way back to the saved game (LL_SAVE)
+    if let Some(n) = std::env::var("LL_THUMB").ok().and_then(|n| n.parse().ok()) {
+        (app.music_on, app.title) = (false, false);
+        app.start_game(Diff::Easy);
+        phone::thumb(&mut app, n).await;
+        return;
+    }
+
+    // LL_IDLE: a while in the menu, then the game over screen's way back to the saved game (LL_SAVE)
     if std::env::var("LL_IDLE").is_ok() {
         (app.music_on, app.title) = (false, false);
-        let (mut remade, mut gone) = (0, false);
-        while remade < 2 {
-            app.frame();
-            if app.g.is_none() {
-                gone = true;
-            } else if gone || remade == 0 {
-                (remade, gone) = (remade + 1, false);
-                app.demo_t = 299.9;
-                eprintln!("the city behind the menu is up ({remade})");
-            }
-            next_frame().await;
-        }
-        for _ in 0..30 {
+        for _ in 0..60 {
             app.frame();
             next_frame().await;
         }

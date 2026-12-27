@@ -852,6 +852,16 @@ impl QuadGl {
         self.state.model_stack.push(self.state.model() * matrix);
     }
 
+    /// Lab Lords 3D: put the matrix and the clip aside while drawing into an off-screen picture. Pair with `unstash`.
+    pub fn stash(&mut self) -> Option<(i32, i32, i32, i32)> {
+        self.state.model_stack.push(glam::Mat4::IDENTITY);
+        self.state.clip.take()
+    }
+    pub fn unstash(&mut self, clip: Option<(i32, i32, i32, i32)>) {
+        self.pop_model_matrix();
+        self.state.clip = clip;
+    }
+
     pub fn pop_model_matrix(&mut self) {
         if self.state.model_stack.len() > 1 {
             self.state.model_stack.pop();

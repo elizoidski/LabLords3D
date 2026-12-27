@@ -1,12 +1,15 @@
 //! What frames the game: the top bar, build panel, minimap and full map, area titles, messages, the pause card,
 //! the keyboard page, the menu and the end screen. The shapes and widgets come from theme.rs.
 use super::*;
+use crate::neon;
 use crate::theme::*;
-use crate::theme::{BLUE, DIM, GOLD, MUTED};
+use crate::theme::{BLUE, CYAN, DIM, GOLD, MUTED, PINK};
 use std::sync::mpsc::{channel, Receiver};
 
+/// How long the loading screen stays when a game starts, in seconds.
+pub const CURTAIN: f32 = 1.5;
 /// Shown on the title screen and the menu.
-pub const VERSION: &str = "v3.1 - Everybody Moves";
+pub const VERSION: &str = "v3.2 - Pocket City";
 /// Pixels along one side of the painted map.
 const MAP_PX: usize = 640;
 
@@ -14,8 +17,8 @@ const MAP_PX: usize = 640;
 pub struct Hud {
     /// the full-screen map is open; its zoom and the spot in the middle
     pub map: bool,
-    map_z: f32,
-    map_at: (f32, f32),
+    pub map_z: f32,
+    pub map_at: (f32, f32),
     /// the painted land, the city it was made for, and the thread painting a new one
     tex: Option<Texture2D>,
     tex_for: usize,
@@ -30,8 +33,8 @@ pub struct Hud {
     pub banner: Option<(usize, f32)>,
     /// black over everything, 1 to 0, after a change of scene
     pub fade: f32,
-    /// the city behind the menu while it is being made: the game and the steps done
-    pub demo: Option<(Box<Game>, i32)>,
+    /// seconds the neon city still hides a game that is starting
+    pub curtain: f32,
     pub diff: usize,
     pub fs: bool,
     /// music and effects volume
@@ -49,7 +52,7 @@ pub struct Hud {
 }
 impl Hud {
     pub fn new() -> Hud {
-        Hud { map: false, map_z: 1.0, map_at: (WW / 2.0, WH / 2.0), tex: None, tex_for: usize::MAX, job: None, holds: vec![], holds_t: -9.0, area: usize::MAX, area_t: 0.0, seen: vec![-999.0; areas::AREAS.len()], banner: None, fade: 1.0, demo: None, diff: 1, fs: false, vol: [1.0, 1.0], quit: false, saved: None, slots: None, auto_t: 0.0, auto_job: None, display: None, told: Default::default() }
+        Hud { map: false, map_z: 1.0, map_at: (WW / 2.0, WH / 2.0), tex: None, tex_for: usize::MAX, job: None, holds: vec![], holds_t: -9.0, area: usize::MAX, area_t: 0.0, seen: vec![-999.0; areas::AREAS.len()], banner: None, fade: 1.0, curtain: 0.0, diff: 1, fs: false, vol: [1.0, 1.0], quit: false, saved: None, slots: None, auto_t: 0.0, auto_job: None, display: None, told: Default::default() }
     }
     /// A new game: forget what was announced.
     pub fn fresh(&mut self) {
@@ -151,9 +154,9 @@ fn dial(cx: f32, cy: f32, r: f32, hour: f32) {
 impl App {
     pub fn mini_rect(&self) -> Rect {
         // out of the way while the Empire panel would cover it
-        let y = screen_height() - MINI - 12.0;
-        let hidden = self.panel.is_some() && self.empire_rect().overlaps(&Rect::new(6.0, y - 30.0, MINI + 12.0, MINI + 36.0));
-        Rect::new(if hidden { -9999.0 } else { 12.0 }, y, MINI, MINI)
+        let y = screen_height() - mini_w() - 12.0;
+        let hidden = self.panel.is_some() && self.empire_rect().overlaps(&Rect::new(6.0, y - 30.0, mini_w() + 12.0, mini_w() + 36.0));
+        Rect::new(if hidden { -9999.0 } else { 12.0 }, y, mini_w(), mini_w())
     }
     /// The minimap with its caption: takes the mouse.
     pub fn mini_frame(&self) -> Rect {
@@ -161,8 +164,8 @@ impl App {
         Rect::new(r.x - 6.0, r.y - 30.0, r.w + 12.0, r.h + 36.0)
     }
     pub fn pause_rect(&self) -> Rect {
-        let (w, h) = (360.0, 470.0f32.min(screen_height() - TOP_H - 30.0));
-        Rect::new((screen_width() - SIDE_W - w) / 2.0, TOP_H + (screen_height() - TOP_H - h) / 2.0, w, h)
+        let (w, h) = (360.0, 470.0f32.min(screen_height() - top_h() - 30.0));
+        Rect::new((screen_width() - self.side_w() - w) / 2.0, top_h() + (screen_height() - top_h() - h) / 2.0, w, h)
     }
 
     /// Keep the painted map, the block holders and the area titles up to date.
@@ -240,11 +243,15 @@ impl App {
     }
 
     pub(crate) fn draw_hud(&mut self) {
+        theme::neon(false);
         let dt = get_frame_time().min(0.05);
         self.hud_tick(dt);
         // a cinematic has the screen to itself
         if self.cine.is_some() {
             return;
+        }
+        if touch::on() {
+            return self.draw_phone(dt);
         }
         self.draw_status();
         self.draw_news();
@@ -273,9 +280,9 @@ impl App {
     // ---------- top bar ----------
     fn draw_topbar(&mut self) {
         let sw = screen_width();
-        vfade(0.0, TOP_H, sw, 10.0, Color::new(0.0, 0.0, 0.0, 0.4), Color::new(0.0, 0.0, 0.0, 0.0));
-        vfade(0.0, 0.0, sw, TOP_H, rgba(PANEL_HI, 0.98), rgba(PANEL_LO, 0.98));
-        draw_rectangle(0.0, TOP_H - 1.0, sw, 1.0, Color::new(0.82, 0.92, 1.0, 0.13));
+        vfade(0.0, top_h(), sw, 10.0, Color::new(0.0, 0.0, 0.0, 0.4), Color::new(0.0, 0.0, 0.0, 0.0));
+        vfade(0.0, 0.0, sw, top_h(), rgba(PANEL_HI, 0.98), rgba(PANEL_LO, 0.98));
+        draw_rectangle(0.0, top_h() - 1.0, sw, 1.0, Color::new(0.82, 0.92, 1.0, 0.13));
         // buttons on the right first, so the readouts know how much room is left
         let bcd = self.g.as_ref().unwrap().ai[0].bomb_cd;
         let bomb = if bcd > 0.0 { format!("Laced bomb (E)\nReady in {}s", bcd.ceil()) } else { "Laced bomb (E)\nThrow it near your Compound or a launcher".to_string() };
@@ -339,7 +346,16 @@ impl App {
         if clicked.is_some() {
             self.play(Sfx::Click);
         }
-        // readouts
+        self.readouts(14.0, bx);
+    }
+    /// Cash, heat, rep and the rest along the top bar, from `x0` to `bx`: as many as fit.
+    pub fn readouts(&mut self, x0: f32, bx: f32) {
+        let land = self.mode == Mode::Land;
+        // (a phone's bar is lower, and may start under a notch)
+        let top = touch::safe()[1];
+        let th = top_h() - top;
+        let phone = touch::on();
+        let (big_y, sub_y, bar_y) = if phone { (top + 20.0, top + 35.0, top + 27.0) } else { (27.0, 43.0, 35.0) };
         let cells = {
             let g = self.g.as_ref().unwrap();
             let (inc, turf) = (g.income(0), g.turf.iter().filter(|t| t.o == 0).count());
@@ -368,10 +384,10 @@ impl App {
         let hour = day_time(self.g.as_ref().unwrap().t).0;
         let big = |i: usize| if i == 0 { 19 } else { 16 };
         let mut ws: Vec<f32> = cells.iter().enumerate().map(|(i, k)| 27.0 + if i == 0 { self.ui.measure_title(&k.big, 19) } else { self.ui.measure(&k.big, big(i)) }.max(self.ui.measure(&k.sub, 12)).max(if k.bar.is_some() { 54.0 } else { 0.0 })).collect();
-        let mut gap = 19.0;
+        let mut gap = if phone { 17.0 } else { 19.0 };
         loop {
             let on = ws.iter().filter(|w| **w > 0.0).count() as f32;
-            if 14.0 + ws.iter().sum::<f32>() + on * gap < bx {
+            if x0 + ws.iter().sum::<f32>() + on * gap < bx {
                 break;
             }
             // sit closer together before anything is left out
@@ -382,11 +398,11 @@ impl App {
             let Some((i, _)) = cells.iter().enumerate().filter(|(i, _)| ws[*i] > 0.0).min_by_key(|(_, k)| k.keep) else { break };
             ws[i] = 0.0;
         }
-        let mut x = 14.0;
+        let mut x = x0;
         let mut go = None;
         for (i, k) in cells.iter().enumerate().filter(|(i, _)| ws[*i] > 0.0) {
             let w = ws[i];
-            let r = Rect::new(x - 7.0, 5.0, w + 14.0, TOP_H - 11.0);
+            let r = Rect::new(x - 7.0, top + if phone { 1.0 } else { 5.0 }, w + 14.0, th - if phone { 2.0 } else { 11.0 });
             let (hov, hit) = if k.go.is_some() { self.ui.click(r) } else { (self.ui.hover(r), false) };
             if hov && k.go.is_some() {
                 fill(r, RAD_S, rgba(WHITE, 0.06), rgba(WHITE, 0.03));
@@ -395,22 +411,22 @@ impl App {
                 go = k.go;
             }
             self.ui.tip(r, &k.tip);
-            let cy = TOP_H / 2.0 - 0.5;
+            let cy = top + th / 2.0 - 0.5;
             match k.ic {
                 Some(ic) => icon(ic, x + 10.0, cy, 19.0, k.col),
                 None => dial(x + 10.0, cy, 11.0, hour),
             }
             let tx = x + 27.0;
-            if i == 0 { self.ui.title(&k.big, tx, 27.0, 19, k.bcol) } else { self.ui.text(&k.big, tx, 27.0, 16, k.bcol) };
+            if i == 0 { self.ui.title(&k.big, tx, big_y, 19, k.bcol) } else { self.ui.text(&k.big, tx, big_y, 16, k.bcol) };
             match k.bar {
-                Some(p) => meter(Rect::new(tx, 35.0, w - 27.0, 6.0), p, k.col),
+                Some(p) => meter(Rect::new(tx, bar_y, w - 27.0, 6.0), p, k.col),
                 None => {
-                    self.ui.text(&k.sub, tx, 43.0, 12, MUTED);
+                    self.ui.text(&k.sub, tx, sub_y, 12, MUTED);
                 }
             }
             x += w + gap;
             if matches!(i, 1 | 3 | 6) {
-                draw_rectangle((x - gap / 2.0).round(), 15.0, 1.0, TOP_H - 30.0, Color::new(0.82, 0.92, 1.0, 0.12));
+                draw_rectangle((x - gap / 2.0).round(), top + th * 0.27, 1.0, th * 0.46, Color::new(0.82, 0.92, 1.0, 0.12));
             }
         }
         match go {
@@ -428,46 +444,63 @@ impl App {
     }
 
     /// Raids, police, ops and calm: pills along the top of the map, the most urgent first.
-    fn draw_status(&mut self) {
-        let px = screen_width() - SIDE_W;
+    pub fn draw_status(&mut self) {
+        let px = screen_width() - self.side_w();
         let mut msgs: Vec<(Ic, String, Color)> = vec![];
+        // on a phone a tap on a message goes to where it happens
+        let mut places: Vec<Option<(f32, f32)>> = vec![];
         {
             let g = self.g.as_ref().unwrap();
+            let home = g.ents.iter().find(|e| e.f == 0 && e.is(BT::Hq)).map(|e| (e.x, e.y));
+            // the attacker closest to home that can be seen
+            let seen = |f: usize| {
+                let h = home?;
+                g.ents.iter().filter(|e| e.f == f && !e.is_b() && g.can_see(e) && (f != POL || e.role == Role::Raid)).map(|e| (e.x, e.y)).min_by(|a, b| (a.0 - h.0).hypot(a.1 - h.1).total_cmp(&(b.0 - h.0).hypot(b.1 - h.1))).or(home)
+            };
             if let Some((f, _, _, n, _)) = g.raid_warn {
                 if g.raid_on_me() == Some(f) {
                     let ph = if g.ai[f].phase == 1 { "gathering" } else { "ATTACKING" };
                     let two = if g.ai[f].group2.is_empty() { "" } else { ", two groups" };
                     msgs.push((Ic::Warn, format!("RAID: {} - {} crew {}{}. Man the defenses!", fname(f), n, ph, two), BAD));
+                    places.push(seen(f));
                 }
             }
             let cops = g.police_raiding();
             if g.convoy.as_ref().is_some_and(|c| c.phase < 2) {
                 msgs.push((Ic::Shield, "The police captain is pulling up. He wants money.".into(), BLUE));
+                places.push(g.convoy.as_ref().map(|c| c.stop));
             } else if cops > 0 && g.mood >= 1 {
                 msgs.push((Ic::Shield, format!("Police raid: {} officers. Fight or bribe (Empire > Police)", cops), BLUE));
+                places.push(seen(POL));
             } else if let Some(j) = &g.joint {
                 msgs.push((Ic::Swords, if j.go { format!("Joint attack on {} in progress", fname(j.foe)) } else { format!("Joint attack with {} in {}s. J sends crew to the marker", fname(j.ally), j.t.ceil() as i32) }, ACID));
+                places.push(Some(if j.go { j.target } else { j.stage }));
             } else if let Some(f) = g.raid_on_me().filter(|_| msgs.is_empty()) {
                 msgs.push((Ic::Warn, format!("Raid incoming: {}", fname(f)), BAD));
+                places.push(seen(f));
             } else if g.calm_left() > 0.0 && msgs.is_empty() {
                 msgs.push((Ic::Check, format!("Calm for {}", clock(g.calm_left())), c(0x7fd8ff)));
+                places.push(None);
             }
             for op in &g.ops {
                 let st = match op.stage { 0 => "sneaking in", 1 => if op.caught { "SPOTTED" } else { "inside" }, _ => "coming home" };
                 msgs.push((Ic::Eye, format!("{} at {}: {}", game::Game::OP_NAMES[op.kind as usize], fname(op.foe), st), GOLD));
+                places.push(op.units.iter().find_map(|u| g.get(*u)).map(|e| (e.x, e.y)));
             }
         }
-        let lx = if self.panel.is_none() { 364.0 } else { 12.0 };
+        let phone = touch::on();
+        let lx = if phone { self.phone_left() } else if self.panel.is_none() { 364.0 } else { 12.0 };
         let room = (px - lx - 12.0).max(120.0);
-        let mut y = TOP_H + 32.0;
-        if self.mode == Mode::Land && self.panel.is_none() {
+        let mut y = top_h() + if phone { self.phone_news() + 6.0 } else { 32.0 };
+        self.tch.lines = msgs.len().min(3);
+        if !phone && self.mode == Mode::Land && self.panel.is_none() {
             let r = Rect::new(lx + (room - 520.0f32.min(room)) / 2.0, y, 520.0f32.min(room), 34.0);
             glass(r, 9.0, 1.0);
             icon(Ic::Land, r.x + 20.0, r.y + 17.0, 18.0, GOLD);
             self.ui.text(&ui9::clip(&self.ui, "Buying land: click a gold block to buy it. L or Esc when you are done.", r.w - 48.0, 15), r.x + 38.0, r.y + 22.0, 15, INK);
             y += 40.0;
         }
-        if self.mode == Mode::Delete && self.panel.is_none() {
+        if !phone && self.mode == Mode::Delete && self.panel.is_none() {
             let r = Rect::new(lx + (room - 520.0f32.min(room)) / 2.0, y, 520.0f32.min(room), 34.0);
             glass(r, 9.0, 1.0);
             edge(r, 9.0, 1.0, rgba(BAD, 0.7));
@@ -477,10 +510,18 @@ impl App {
             self.ui.text(&ui9::clip(&self.ui, &s, r.w - 48.0, 15), r.x + 38.0, r.y + 22.0, 15, INK);
             y += 40.0;
         }
-        for (ic, m, col) in msgs.iter().take(4) {
+        for ((ic, m, col), place) in msgs.iter().zip(places).take(if phone { 3 } else { 4 }) {
             let m = ui9::clip(&self.ui, m, room - 48.0, 15);
             let w = self.ui.measure(&m, 15) + 46.0;
             let r = Rect::new((lx + (room - w) / 2.0).round(), y, w, 28.0);
+            if let Some((x, y)) = place.filter(|_| phone && self.panel.is_none()) {
+                self.tch.covers(r);
+                if self.ui.click(grow(r, 2.0)).1 {
+                    (self.cx, self.cy) = (x, y);
+                    self.clamp_cam();
+                    self.play(Sfx::Click);
+                }
+            }
             let urgent = if *col == BAD { 0.5 + 0.5 * (self.t * 5.0).sin() } else { 0.0 };
             if *col == BAD {
                 halo(r, 14.0, 12.0, rgba(BAD, 0.12 + 0.2 * urgent));
@@ -496,30 +537,62 @@ impl App {
     // ---------- the build panel ----------
     fn draw_side(&mut self) {
         let (sw, sh) = (screen_width(), screen_height());
-        let px = sw - SIDE_W;
-        hfade(px - 12.0, TOP_H, 12.0, sh - TOP_H, Color::new(0.0, 0.0, 0.0, 0.0), Color::new(0.0, 0.0, 0.0, 0.35));
-        fill(Rect::new(px, TOP_H, SIDE_W, sh - TOP_H), 0.0, rgba(PANEL_HI, 0.97), rgba(PANEL_LO, 0.97));
-        draw_rectangle(px, TOP_H, 1.0, sh - TOP_H, Color::new(0.82, 0.92, 1.0, 0.13));
+        let px = sw - self.side_w();
+        hfade(px - 12.0, top_h(), 12.0, sh - top_h(), Color::new(0.0, 0.0, 0.0, 0.0), Color::new(0.0, 0.0, 0.0, 0.35));
+        fill(Rect::new(px, top_h(), self.side_w(), sh - top_h()), 0.0, rgba(PANEL_HI, 0.97), rgba(PANEL_LO, 0.97));
+        draw_rectangle(px, top_h(), 1.0, sh - top_h(), Color::new(0.82, 0.92, 1.0, 0.13));
         for (i, name) in TABS.iter().enumerate() {
             // two rows: the five lab tiers, then arms / base / biz / defense
             let (row, col, n) = if i < 5 { (0, i, 5) } else { (1, i - 5, 4) };
-            let tw = (SIDE_W - 20.0) / n as f32;
-            let r = Rect::new(px + 10.0 + col as f32 * tw, TOP_H + 10.0 + row as f32 * 33.0, tw - 4.0, 29.0);
+            let tw = (self.side_w() - 20.0) / n as f32;
+            let r = Rect::new(px + 10.0 + col as f32 * tw, top_h() + 10.0 + row as f32 * 33.0, tw - 4.0, 29.0);
             if self.ui.choice(r, name, self.tab == i, ACID) {
                 self.tab = i;
                 self.play(Sfx::Click);
             }
         }
         let items = tab_items(self.tab);
-        let bw = (SIDE_W - 30.0) / 2.0;
+        let bw = (self.side_w() - 30.0) / 2.0;
         // shorter rows on a small screen, to leave room for what is selected
         let bh = if sh < 800.0 { 42.0 } else { 48.0 };
-        let gy = TOP_H + 82.0;
+        let gy = top_h() + 82.0;
         let cell = |i: usize| Rect::new(px + 10.0 + (i % 2) as f32 * (bw + 6.0), gy + (i / 2) as f32 * (bh + 5.0), bw, bh);
+        let (place, over) = self.build_cells(&items, cell);
+        if let Some(k) = place {
+            self.start_place(k);
+        }
+        let rows = (items.len() + 1) / 2;
+        let sy = gy + rows.max(4) as f32 * (bh + 5.0) + 5.0;
+        self.draw_selection(px + 10.0, sy, self.side_w() - 20.0, sh - sy - 34.0);
+        self.ui.cap("F1", px + 12.0, sh - 17.0);
+        self.ui.text("every keyboard shortcut", px + 40.0, sh - 12.5, 13, DIM);
+        // what the building under the mouse does
+        if let Some((k, r, cost, afford, unlocked)) = over {
+            let desc = build_desc(k);
+            let w = 280.0;
+            let h = 74.0 + self.ui.lines(&desc, w - 28.0, 15) as f32 * 19.0;
+            let b = Rect::new(px - w - 12.0, (r.y - 4.0).min(sh - h - 10.0), w, h);
+            panel(b);
+            let fs = self.ui.fit_title(k.d().name, w - 28.0, 16);
+            self.ui.title(k.d().name, b.x + 14.0, b.y + 26.0, fs, INK);
+            self.ui.wrap(&desc, b.x + 14.0, b.y + 48.0, w - 28.0, 15, MUTED);
+            let by = b.y + h - 19.0;
+            let x = b.x + 14.0 + self.ui.pill(&fmt_cash(cost), b.x + 14.0, by, 13, if afford { ACID } else { BAD }) + 6.0;
+            if !unlocked {
+                self.ui.pill(&format!("Needs Compound {}", k.d().req), x, by, 13, BAD);
+            } else if !afford {
+                self.ui.text("Not enough cash yet", x + 2.0, by + 5.0, 13, MUTED);
+            }
+        }
+    }
+    /// The things of one build tab, each in its `cell`. Gives the one clicked, and the one under the mouse with its place,
+    /// its price, and if it can be paid and is unlocked.
+    pub fn build_cells(&mut self, items: &[BT], cell: impl Fn(usize) -> Rect) -> (Option<BT>, Option<(BT, Rect, f32, bool, bool)>) {
         let mut place = None;
         let mut over = None;
         for (i, k) in items.iter().enumerate() {
             let r = cell(i);
+            let bh = r.h;
             let (cost, afford, unlocked) = {
                 let g = self.g.as_ref().unwrap();
                 let v = g.build_cost(*k, 0);
@@ -547,36 +620,11 @@ impl App {
                 icon(Ic::Lock, tx + 5.0, r.y + bh * 0.42 + 12.0, 11.0, BAD);
                 self.ui.text(&format!("Compound {}", k.d().req), tx + 14.0, r.y + bh * 0.42 + 17.0, 12, BAD);
             }
-            if i < 10 {
+            if i < 10 && !touch::on() {
                 self.ui.text_r(&format!("{}", (i + 1) % 10), r.x + r.w - 6.0, r.y + 13.0, 11, DIM);
             }
         }
-        if let Some(k) = place {
-            self.start_place(k);
-        }
-        let rows = (items.len() + 1) / 2;
-        let sy = gy + rows.max(4) as f32 * (bh + 5.0) + 5.0;
-        self.draw_selection(px + 10.0, sy, SIDE_W - 20.0, sh - sy - 34.0);
-        self.ui.cap("F1", px + 12.0, sh - 17.0);
-        self.ui.text("every keyboard shortcut", px + 40.0, sh - 12.5, 13, DIM);
-        // what the building under the mouse does
-        if let Some((k, r, cost, afford, unlocked)) = over {
-            let desc = build_desc(k);
-            let w = 280.0;
-            let h = 74.0 + self.ui.lines(&desc, w - 28.0, 15) as f32 * 19.0;
-            let b = Rect::new(px - w - 12.0, (r.y - 4.0).min(sh - h - 10.0), w, h);
-            panel(b);
-            let fs = self.ui.fit_title(k.d().name, w - 28.0, 16);
-            self.ui.title(k.d().name, b.x + 14.0, b.y + 26.0, fs, INK);
-            self.ui.wrap(&desc, b.x + 14.0, b.y + 48.0, w - 28.0, 15, MUTED);
-            let by = b.y + h - 19.0;
-            let x = b.x + 14.0 + self.ui.pill(&fmt_cash(cost), b.x + 14.0, by, 13, if afford { ACID } else { BAD }) + 6.0;
-            if !unlocked {
-                self.ui.pill(&format!("Needs Compound {}", k.d().req), x, by, 13, BAD);
-            } else if !afford {
-                self.ui.text("Not enough cash yet", x + 2.0, by + 5.0, 13, MUTED);
-            }
-        }
+        (place, over)
     }
 
     // ---------- maps ----------
@@ -596,7 +644,7 @@ impl App {
         }).collect()
     }
     /// The land from above in `r`, showing `span` units from (x0, y0).
-    fn draw_chart(&self, r: Rect, x0: f32, y0: f32, span: f32, big: bool) {
+    pub fn draw_chart(&self, r: Rect, x0: f32, y0: f32, span: f32, big: bool) {
         let g = self.g.as_ref().unwrap();
         let s = r.w / span;
         let (px, py) = (|x: f32| r.x + (x - x0) * s, |y: f32| r.y + (y - y0) * s);
@@ -670,7 +718,7 @@ impl App {
         }
         // what the camera sees
         let (v, sw, sh) = (self.view(), screen_width(), screen_height());
-        let q = [v.s2flat(0.0, TOP_H), v.s2flat(sw - SIDE_W, TOP_H), v.s2flat(sw - SIDE_W, sh), v.s2flat(0.0, sh)].map(|p| (px(p.0), py(p.1)));
+        let q = [v.s2flat(0.0, top_h()), v.s2flat(sw - self.side_w(), top_h()), v.s2flat(sw - self.side_w(), sh), v.s2flat(0.0, sh)].map(|p| (px(p.0), py(p.1)));
         for (w, col) in [(3.0, Color::new(0.0, 0.0, 0.0, 0.45)), (1.4, WHITE)] {
             for i in 0..4 {
                 let (a, b) = (q[i], q[(i + 1) % 4]);
@@ -691,7 +739,7 @@ impl App {
         let mut name = here.name.to_string();
         let m = self.ui.mouse;
         if self.ui.hover(r) && !self.hud.map {
-            let (x, y) = ((m.x - r.x) / MINI * WW, (m.y - r.y) / MINI * WH);
+            let (x, y) = ((m.x - r.x) / mini_w() * WW, (m.y - r.y) / mini_w() * WH);
             let a = areas::area_at(x, y);
             name = a.name.to_string();
             self.ui.tip(f, &format!("{}\n{}", a.name, a.desc));
@@ -733,6 +781,35 @@ impl App {
             (x0, y0) = (org(self.hud.map_at.0, span), org(self.hud.map_at.1, span));
             self.hud.map_at = (x0 + span / 2.0, y0 + span / 2.0);
         }
+        let q = s / span;
+        let (px, py) = (|x: f32| m.x + (x - x0) * q, |y: f32| m.y + (y - y0) * q);
+        // the block under the mouse
+        let spot = if on { bidx(x0 + (mouse.x - m.x) / q, y0 + (mouse.y - m.y) / q) } else { None };
+        self.map_canvas(m, x0, y0, span, spot);
+        // ---- the column on the right ----
+        self.map_column(m.x + s + 16.0, m.y, side, m.y + s, spot);
+        if on {
+            let near = self.buyers().into_iter().find(|b| (px(b.0) - mouse.x).hypot(py(b.1) - 8.0 - mouse.y) < 12.0).map(|b| b.2);
+            let turf = self.g.as_ref().unwrap().turf.iter().find(|t| (px(t.x) - mouse.x).hypot(py(t.y) - mouse.y) < 9.0).map(|t| format!("{}\nTurf", t.n));
+            if let Some(s) = near.or(turf) {
+                self.ui.tip(Rect::new(mouse.x - 10.0, mouse.y - 10.0, 20.0, 20.0), &s);
+            }
+        }
+        pop();
+        if self.ui.click(m).1 {
+            self.cx = x0 + (mouse.x - m.x) / q;
+            self.cy = y0 + (mouse.y - m.y) / q;
+            self.clamp_cam();
+            close = true;
+        }
+        if close {
+            self.hud.map = false;
+            self.play(Sfx::Click);
+        }
+    }
+    /// The big map itself: names, what is for sale, and the block picked.
+    pub fn map_canvas(&mut self, m: Rect, x0: f32, y0: f32, span: f32, spot: Option<(usize, usize)>) {
+        let s = m.w;
         self.draw_chart(m, x0, y0, span, true);
         let q = s / span;
         let (px, py) = (|x: f32| m.x + (x - x0) * q, |y: f32| m.y + (y - y0) * q);
@@ -765,8 +842,6 @@ impl App {
                 self.ui.text_c(n, px((bx as f32 + 0.5) * ROAD), py((by as f32 + 0.95) * ROAD), fs - 1, c(0xffe9b0));
             }
         }
-        // the block under the mouse
-        let spot = if on { bidx(x0 + (mouse.x - m.x) / q, y0 + (mouse.y - m.y) / q) } else { None };
         let g = self.g.as_ref().unwrap();
         for by in 0..LN {
             for bx in 0..LN {
@@ -780,9 +855,9 @@ impl App {
         }
         clip_off();
         edge(grow(m, 1.0), 2.0, 1.0, Color::new(0.82, 0.92, 1.0, 0.2));
-        // ---- the column on the right ----
-        let (x, cw) = (m.x + s + 16.0, side);
-        let mut y = m.y;
+    }
+    /// Beside the big map: a block, the weather and what the colours mean, from `y` to `low`.
+    pub fn map_column(&mut self, x: f32, mut y: f32, cw: f32, low: f32, spot: Option<(usize, usize)>) {
         let (bx, by) = spot.unwrap_or_else(|| bidx(self.cx.min(WW - 1.0), self.cy.min(WH - 1.0)).unwrap_or((0, 0)));
         let a = areas::area(bx as i32, by as i32);
         let desc_n = self.ui.lines(a.desc, cw - 28.0, 14) as f32;
@@ -819,7 +894,7 @@ impl App {
             rows.push((if g.alive[f] { 0 } else { 4 }, FAC[f].c, format!("{}{}", fname(f), if !g.alive[f] { " (gone)" } else if g.ally[0][f] { " (ally)" } else { "" })));
         }
         rows.push((0, FAC[POL].c, "City Police".into()));
-        let rh = ((m.y + s - y) / rows.len() as f32).min(22.0);
+        let rh = ((low - y) / rows.len() as f32).min(22.0);
         for (kind, col, s) in rows {
             if rh < 14.0 {
                 break;
@@ -834,24 +909,6 @@ impl App {
             }
             self.ui.text(&s, x + 24.0, cy + 5.0, 14, if kind == 4 { DIM } else { INK });
             y += rh;
-        }
-        if on {
-            let near = self.buyers().into_iter().find(|b| (px(b.0) - mouse.x).hypot(py(b.1) - 8.0 - mouse.y) < 12.0).map(|b| b.2);
-            let turf = self.g.as_ref().unwrap().turf.iter().find(|t| (px(t.x) - mouse.x).hypot(py(t.y) - mouse.y) < 9.0).map(|t| format!("{}\nTurf", t.n));
-            if let Some(s) = near.or(turf) {
-                self.ui.tip(Rect::new(mouse.x - 10.0, mouse.y - 10.0, 20.0, 20.0), &s);
-            }
-        }
-        pop();
-        if self.ui.click(m).1 {
-            self.cx = x0 + (mouse.x - m.x) / q;
-            self.cy = y0 + (mouse.y - m.y) / q;
-            self.clamp_cam();
-            close = true;
-        }
-        if close {
-            self.hud.map = false;
-            self.play(Sfx::Click);
         }
     }
     /// What there is to know about a block: name, value, colour.
@@ -891,8 +948,8 @@ impl App {
         }
         let ar = &areas::AREAS[a];
         let k = smooth(t / 0.7) * (1.0 - smooth((t - 3.7) / 0.9));
-        let mid = (screen_width() - SIDE_W) / 2.0;
-        let y = (screen_height() * 0.27).max(TOP_H + 150.0);
+        let mid = (screen_width() - self.side_w()) / 2.0;
+        let y = (screen_height() * 0.27).max(top_h() + if touch::on() { 86.0 } else { 150.0 });
         let name = ar.name.to_uppercase();
         let w = self.ui.measure_title(&name, 36).max(self.ui.measure(ar.desc, 17));
         let hw = w / 2.0 + 90.0;
@@ -908,31 +965,42 @@ impl App {
         self.ui.text_c(ar.desc, mid, y + 26.0, 17, rgba(c(0xc3d2df), k));
     }
 
-    fn draw_toasts(&mut self, dt: f32) {
+    pub fn draw_toasts(&mut self, dt: f32) {
         let (sw, sh) = (screen_width(), screen_height());
-        let px = sw - SIDE_W;
+        let px = sw - self.side_w();
         // v9: stay clear of the dialogue box and the Empire panel
         let talk_up = self.panel.is_none() && (self.tut.is_some() || !self.g.as_ref().unwrap().v9.talks.is_empty());
         let said = self.voice.subtitle().is_some();
+        let (phone, y0) = (touch::on(), top_h() + 8.0 + self.phone_news() + self.tch.lines as f32 * 33.0);
+        let phone_x = self.phone_left();
         let g = self.g.as_mut().unwrap();
         for t in &mut g.toasts {
             t.2 += dt;
         }
         g.toasts.retain(|t| t.2 < 4.5);
-        let (left, room) = if self.panel.is_some() { (0.0, px) } else { (MINI + 24.0, px - MINI - 24.0) };
+        let (left, room) = if self.panel.is_some() { (0.0, px) } else { (mini_w() + 24.0, px - mini_w() - 24.0) };
         let mut ty = if talk_up { sh - 356.0 } else { sh - 44.0 } - if said { 42.0 } else { 0.0 };
-        let max_n = if self.panel.is_some() { 2 } else { 4 };
+        let max_n = if self.panel.is_some() || phone { 2 } else { 4 };
+        // (on a phone they come down from the top, where no thumb is)
+        let (left, room) = if phone { (phone_x, px - phone_x) } else { (left, room) };
+        // (but not over the row of the Empire's tabs)
+        let down = phone && self.panel.is_none();
+        if down {
+            ty = y0;
+        } else if phone {
+            ty = sh - 40.0 - touch::safe()[3];
+        }
         for (s, bad, age) in g.toasts.iter().rev().take(max_n) {
             let a = if *age > 4.0 { (4.5 - age) / 0.5 } else { smooth(age / 0.2) };
             let col = if *bad { BAD } else { ACID };
-            let s = &ui9::clip(&self.ui, s, room - 90.0, 16);
+            let s = &ui9::clip(&self.ui, &touch::words(s), room - if phone { 56.0 } else { 90.0 }, 16);
             let w = self.ui.measure(s, 16) + 50.0;
             let r = Rect::new((left + (room - w) / 2.0).round(), ty + (1.0 - smooth(age / 0.2)) * 10.0, w, 32.0);
             glass(r, 9.0, a);
             fill(Rect::new(r.x + 5.0, r.y + 7.0, 3.0, 18.0), 1.5, rgba(col, a), rgba(col, a));
             icon(if *bad { Ic::Warn } else { Ic::Check }, r.x + 21.0, r.y + 16.0, 14.0, rgba(col, a));
             self.ui.text(s, r.x + 36.0, r.y + 21.5, 16, rgba(if *bad { c(0xffc4c9) } else { INK }, a));
-            ty -= 38.0;
+            ty += if down { 37.0 } else { -38.0 };
         }
     }
 
@@ -940,7 +1008,7 @@ impl App {
     fn draw_pause(&mut self) {
         let r = self.pause_rect();
         // light, so you can still look around and give orders
-        draw_rectangle(0.0, TOP_H, screen_width() - SIDE_W, screen_height() - TOP_H, Color::new(0.01, 0.02, 0.03, 0.34));
+        draw_rectangle(0.0, top_h(), screen_width() - self.side_w(), screen_height() - top_h(), Color::new(0.01, 0.02, 0.03, 0.34));
         if self.ui.window(r, Ic::Pause, "PAUSED") {
             self.paused = false;
         }
@@ -1011,6 +1079,9 @@ impl App {
 
     // ---------- keyboard page ----------
     pub fn draw_help(&mut self) {
+        if touch::on() {
+            return self.phone_help();
+        }
         let (sw, sh) = (screen_width(), screen_height());
         let (w, h) = (900.0f32.min(sw - 40.0), 680.0f32.min(sh - 24.0));
         let r = Rect::new(((sw - w) / 2.0).round(), ((sh - h) / 2.0).round(), w, h);
@@ -1090,23 +1161,40 @@ impl App {
 
     // ---------- the menu ----------
     pub fn draw_menu(&mut self) {
+        if touch::on() {
+            return self.phone_menu();
+        }
         let (sw, sh) = (screen_width(), screen_height());
-        // the live city is drawn behind by the caller
-        dim(0.42);
-        vfade(0.0, 0.0, sw, sh * 0.35, Color::new(0.01, 0.02, 0.03, 0.75), Color::new(0.01, 0.02, 0.03, 0.0));
-        vfade(0.0, sh * 0.6, sw, sh * 0.4, Color::new(0.01, 0.02, 0.03, 0.0), Color::new(0.01, 0.02, 0.03, 0.85));
+        let k = self.menu_shade();
+        push_open(Rect::new(0.0, 0.0, sw, sh), k);
+        self.menu_panels();
+        pop();
+    }
+    /// The neon city is drawn behind the menu by the caller; it steps back a little as the panels come up. Gives how far.
+    pub fn menu_shade(&mut self) -> f32 {
+        let (sw, sh) = (screen_width(), screen_height());
+        crate::theme::neon(true);
+        let k = self.ui.glide("menu", 1.0, 7.0);
+        dim(0.22 * k);
+        let n = Color::new(0.035, 0.01, 0.11, 0.0);
+        vfade(0.0, 0.0, sw, sh * 0.3, rgba(n, 0.6 * k), n);
+        vfade(0.0, sh * 0.7, sw, sh * 0.3, n, rgba(n, 0.6 * k));
+        k
+    }
+    fn menu_panels(&mut self) {
+        let (sw, sh) = (screen_width(), screen_height());
         let w = 1240.0f32.min(sw - 48.0);
         let h = 668.0f32.min(sh - 44.0);
         let (x, y) = (((sw - w) / 2.0).round(), ((sh - h) / 2.0 - 4.0).round());
         // ---- your leader, large ----
         let lw = (w * 0.285).min(340.0);
         let l = ldr();
-        let ph = (lw * 1.25).min(h - 196.0);
+        let ph = ((lw - 20.0) * 1.25).min(h - 196.0);
         let pw = ph / 1.25;
         let left = Rect::new(x, y, lw, h);
         panel(left);
-        portraits::portrait(Face::Leader(leader()), x + (lw - pw) / 2.0, y + 14.0, pw - 1.0, self.t, false, 1.0);
-        let ty = y + 14.0 + ph;
+        portraits::portrait(Face::Leader(leader()), x + (lw - pw) / 2.0, y + 10.0, pw, self.t, false, 1.0);
+        let ty = y + 10.0 + ph;
         let name = l.u.name.to_uppercase();
         let ns = self.ui.fit_title(&name, lw - 32.0, 20);
         self.ui.title(&name, x + 18.0, ty + 32.0, ns, l.col);
@@ -1116,9 +1204,7 @@ impl App {
         // ---- the name of the game ----
         let rx = x + lw + 20.0;
         let rw = w - lw - 20.0;
-        let ls = self.ui.fit_title("LAB LORDS", rw * 0.6, 64);
-        self.ui.title("LAB LORDS", rx + 3.0, y + 55.0, ls, Color::new(0.0, 0.0, 0.0, 0.5));
-        let tw = self.ui.title("LAB LORDS", rx, y + 52.0, ls, ACID);
+        let tw = neon::logo(rx + 4.0, y + 55.0, neon::logo_fit(rw * 0.6, 50.0));
         self.ui.text("Cook. Expand. Take their turf.", rx + tw + 22.0, y + 32.0, 19, INK);
         self.ui.text(VERSION, rx + tw + 22.0, y + 53.0, 14, MUTED);
         // ---- the choices ----
@@ -1154,31 +1240,18 @@ impl App {
         // city / biome
         cy = self.ui.head("YOUR WORLD", "", ix, cy, iw);
         let cw = (iw - 30.0) / 4.0;
-        const LOOK: [[u32; 4]; 4] = [[0x5aa9d6, 0x3f7f45, 0x2f6a3a, 0x2f6f96], [0xf0b46a, 0xc98a4a, 0xa8683a, 0xd9a25e], [0xb9d4ee, 0xe8f0f7, 0xbccbd8, 0x86b4d6], [0x6cc7b0, 0x2f8a4a, 0x1d6438, 0x2b7f7a]];
         let bh = if tall { 62.0 } else { 54.0 };
         for (i, b) in BIOMES.iter().enumerate() {
             let q = Rect::new(ix + i as f32 * (cw + 10.0), cy, cw, bh);
             let on = biome() == i;
             let (hov, hit) = self.ui.click(q);
             if on { card_hot(q, ACID) } else { card_a(q, None, if hov { 1.0 } else { 0.0 }) }
-            // a tiny view of the place
             let v = Rect::new(q.x + 6.0, q.y + 6.0, bh * 1.05, bh - 12.0);
-            let p = LOOK[i].map(c);
-            fill(v, 5.0, p[0], lighten(p[0], 0.3));
-            clip_on(v);
-            draw_circle(v.x + v.w * 0.72, v.y + v.h * 0.3, 5.0, c(0xfff2c0));
-            draw_triangle(vec2(v.x - 6.0, v.y + v.h), vec2(v.x + v.w * 0.34, v.y + v.h * 0.32), vec2(v.x + v.w * 0.8, v.y + v.h), p[1]);
-            draw_triangle(vec2(v.x + v.w * 0.35, v.y + v.h), vec2(v.x + v.w * 0.78, v.y + v.h * 0.5), vec2(v.x + v.w + 12.0, v.y + v.h), p[2]);
-            draw_rectangle(v.x, v.y + v.h * 0.82, v.w, v.h * 0.2, p[3]);
-            clip_off();
-            edge(v, 5.0, 1.0, rgba(BLACK, 0.4));
+            tiny_city(v, i);
             let fs = self.ui.fit(b.name, q.x + q.w - v.x - v.w - 16.0, 17, 12);
             self.ui.text(b.name, v.x + v.w + 10.0, q.y + bh / 2.0 + 6.0, fs, if on { lighten(ACID, 0.3) } else { INK });
             if hit && !on {
                 set_biome(i);
-                // rebuild the city behind the menu in the new look
-                self.g = None;
-                self.hud.demo = None;
                 self.play(Sfx::Click);
             }
         }
@@ -1232,6 +1305,7 @@ impl App {
         // go
         let by = (r.y + r.h - 50.0 - 34.0).max(cy);
         let slots = self.hud.slots.get_or_insert_with(save::peek_all).clone();
+        crate::neon::tell(&l.u.name.to_uppercase(), slots.iter().find_map(|s| s.1.as_ref().ok()).map(|m| m.cash));
         let good: Vec<(save::Slot, save::Meta)> = slots.iter().filter_map(|(k, m)| Some((*k, m.clone().ok()?))).collect();
         let gw = iw - 316.0;
         let mut note = None;
@@ -1289,27 +1363,28 @@ impl App {
             self.start_game([Diff::Easy, Diff::Normal, Diff::Hard][self.hud.diff.min(2)]);
         }
     }
-    /// Behind the menu while its city is being made, `p` 0..1.
-    pub fn draw_waking(&mut self, p: f32) {
-        let (sw, sh) = (screen_width(), screen_height());
-        let sky = [0x16324a, 0x4a2f1c, 0x3a4c60, 0x123c2c][biome()];
-        vfade(0.0, 0.0, sw, sh, darken(c(sky), 0.55), c(sky));
-        // a skyline
-        for k in 0..2 {
-            let mut x = -20.0;
-            let mut i = 0;
-            while x < sw {
-                let (bw, bh) = (34.0 + 50.0 * hsh(i, k, 71), sh * (0.12 + 0.3 * hsh(i, k, 72)) * (1.3 - 0.4 * k as f32));
-                draw_rectangle(x, sh - bh, bw, bh, darken(c(sky), 0.35 + 0.3 * k as f32));
-                x += bw + 4.0;
-                i += 1;
-            }
+    /// The neon city over the whole window, or a plain skyline on a computer that cannot draw it.
+    pub fn draw_city(&mut self, dt: f32) {
+        city_or_skyline(dt, 1.0);
+    }
+    /// The strip at the foot of the city: what to press, or what is being made ready and how far that is.
+    pub fn foot(&self, label: &str, p: Option<f32>) {
+        foot(&self.ui.title, &self.ui.body, label, p, self.t);
+    }
+    /// The loading screen while a game starts, `p` 0..1.
+    pub fn draw_waking(&mut self, dt: f32, p: f32) {
+        crate::theme::neon(true);
+        // (at the end the city melts away and the game is there)
+        let a = ((1.0 - p) / 0.25).min(1.0);
+        city_or_skyline(dt, a);
+        if a >= 1.0 {
+            self.foot(&BIOMES[biome()].name.to_uppercase(), Some(p / 0.75));
         }
-        draw_rectangle(0.0, sh - 3.0, sw * p, 3.0, ACID);
     }
 
     // ---------- the end ----------
     pub fn draw_end(&mut self) {
+        crate::theme::neon(false);
         let (sw, sh) = (screen_width(), screen_height());
         let k = self.ui.glide("end", 1.0, 5.0);
         dim(0.68 * k);
@@ -1363,7 +1438,7 @@ impl App {
         let nw = self.ui.measure_title(&who, 15) + 12.0;
         let w = nw + self.ui.measure(say, 17) + 34.0;
         let x = (room.x + (room.w - w).max(0.0) / 2.0).round();
-        let y = if self.talk_open().is_some() { room.y - 62.0 } else { screen_height() - 48.0 };
+        let y = if self.talk_open().is_some() { room.y - 62.0 } else { screen_height() - if touch::on() { 104.0 } else { 48.0 } };
         glass(Rect::new(x, y, w, 34.0), 9.0, 1.0);
         fill(Rect::new(x + 6.0, y + 8.0, 3.0, 18.0), 1.5, col, col);
         self.ui.title(&who, x + 18.0, y + 22.5, 15, col);
@@ -1371,15 +1446,140 @@ impl App {
     }
 }
 
+/// A tiny view of world `i` for its card in the menu.
+pub fn tiny_city(v: Rect, i: usize) {
+    // (sky, horizon, sun, houses: the light the neon city gets there)
+    const LOOK: [[u32; 4]; 4] = [[0x3a18b0, 0xff7a3a, 0xff3fa0, 0x2a1470], [0x8a1450, 0xffa030, 0xff4a2a, 0x4a1238], [0x0c1a78, 0x2a9ae8, 0xe8f6ff, 0x101850], [0x084a60, 0x5ce08a, 0xfff6a8, 0x083040]];
+    let p = LOOK[i].map(c);
+    fill(v, 5.0, p[0], p[1]);
+    clip_on(v);
+    draw_circle(v.x + v.w * 0.6, v.y + v.h * 0.46, v.h * 0.27, p[2]);
+    for (k, (bx, bw, top)) in [(0.0, 0.2, 0.42), (0.2, 0.17, 0.66), (0.37, 0.2, 0.52), (0.57, 0.22, 0.74), (0.79, 0.21, 0.36)].into_iter().enumerate() {
+        let b = Rect::new(v.x + v.w * bx, v.y + v.h * top, v.w * bw, v.h * (1.0 - top));
+        draw_rectangle(b.x, b.y, b.w, b.h, p[3]);
+        draw_rectangle(b.x, b.y, b.w, 1.5, if k % 2 == 0 { PINK } else { CYAN });
+        for q in 0..6 {
+            let (wx, wy) = (b.x + b.w * if q % 2 == 0 { 0.24 } else { 0.62 }, b.y + 5.0 + (q / 2) as f32 * 6.0);
+            if hsh(q, k as i32, 9) > 0.35 {
+                draw_rectangle(wx, wy, 2.4, 3.0, c(0xffd070));
+            }
+        }
+    }
+    clip_off();
+    edge(v, 5.0, 1.0, rgba(BLACK, 0.4));
+}
+fn city_or_skyline(dt: f32, a: f32) {
+    if crate::neon::draw(dt, a) || a < 1.0 {
+        return;
+    }
+    let (sw, sh) = (screen_width(), screen_height());
+    let sky = [[0x140a4a, 0xb01ca0], [0x2a0a3a, 0xff4a1c], [0x040828, 0x2a2ab8], [0x04102c, 0x0ea07c]][biome()];
+    vfade(0.0, 0.0, sw, sh, c(sky[0]), c(sky[1]));
+    for k in 0..2 {
+        let (mut x, mut i) = (-20.0, 0);
+        while x < sw {
+            let (bw, bh) = (34.0 + 50.0 * hsh(i, k, 71), sh * (0.12 + 0.3 * hsh(i, k, 72)) * (1.3 - 0.4 * k as f32));
+            draw_rectangle(x, sh - bh, bw, bh, darken(c(sky[0]), 0.35 + 0.3 * k as f32));
+            draw_rectangle(x, sh - bh, bw, 2.0, if (i + k) % 2 == 0 { PINK } else { CYAN });
+            x += bw + 4.0;
+            i += 1;
+        }
+    }
+}
+fn foot(title: &Font, body: &Font, label: &str, p: Option<f32>, t: f32) {
+    let (sw, sh) = (screen_width(), screen_height());
+    let (w, h) = (if p.is_some() { 420.0 } else { 300.0 }, 46.0);
+    let r = Rect::new(((sw - w) / 2.0).round(), (sh - h - touch::safe()[3].max(14.0)).round(), w, h);
+    let beat = 0.5 + 0.5 * (t * 2.6).sin();
+    halo(r, h / 2.0, 20.0, rgba(PINK, if p.is_some() { 0.18 } else { 0.12 + 0.2 * beat }));
+    glass(r, h / 2.0, 1.0);
+    let line = |font: &Font, s: &str, size: u16, y: f32, col: Color| {
+        let tw = measure_text(s, Some(font), size, 1.0).width;
+        draw_text_ex(s, (r.x + (w - tw) / 2.0).round(), y.round(), TextParams { font: Some(font), font_size: size, color: col, ..Default::default() });
+    };
+    match p {
+        Some(p) => {
+            line(body, label, 16, r.y + 20.0, INK);
+            neon_bar(Rect::new(r.x + 26.0, r.y + 28.0, w - 52.0, 7.0), p);
+        }
+        None => line(title, label, 20, r.y + 30.0, mix(c(0xb9f5ff), WHITE, beat)),
+    }
+}
+
+// ---------- the start of the program ----------
+/// What the loading screen says while each part of the sound is worked out. Not all of it is true.
+const DOING: [&str; 10] = ["Tuning the slap bass...", "Feeding Beaker the cat...", "Polishing the crown...", "Teaching Skeeter to whistle...", "Warming up the saxophone...", "Bribing the traffic lights...", "Plugging in the Ferris wheel...", "Hiding the good beakers...", "Asking the raccoon to give the sandwich back...", "Mixing the soundtrack..."];
+/// The loading screen before there is a menu: `p` 0..1 of the way.
+pub fn draw_loading(title: &Font, body: &Font, p: f32, dt: f32) {
+    crate::theme::neon(true);
+    touch::measure_screen();
+    clear_background(BLACK);
+    city_or_skyline(dt, 1.0);
+    // (in a browser the page has filled the first half of the bar)
+    let q = if WEB { 0.5 + p * 0.5 } else { p };
+    foot(title, body, DOING[((p * DOING.len() as f32) as usize).min(DOING.len() - 1)], Some(q), get_time() as f32);
+    #[cfg(target_arch = "wasm32")]
+    if p > 0.0 {
+        web::shown();
+    }
+}
+
+/// LL_CITY: pictures of the neon city in every world (LL_CITY is the second it is at), and of all that is shown in front of it.
+pub async fn city_shots(app: &mut App, shot: &str) {
+    crate::neon::shots(shot).await;
+    for b in 0..4 {
+        set_biome(b);
+        let all = ["title", "menu", "hover", "help", "display", "waking"];
+        for nm in if b == 0 { &all[..] } else { &all[1..2] } {
+            app.ui.mouse = vec2(-50.0, -50.0);
+            for k in 0..3 {
+                clear_background(BLACK);
+                if *nm == "waking" {
+                    app.draw_waking(1.0, 0.6);
+                } else {
+                    app.draw_city(1.0);
+                }
+                app.help = *nm == "help";
+                match *nm {
+                    "title" => app.draw_title(),
+                    "display" => {
+                        app.open_display();
+                        if touch::on() { app.phone_display() } else { app.draw_display() }
+                    }
+                    "waking" => {}
+                    _ => {
+                        if *nm == "hover" {
+                            app.ui.mouse = vec2(screen_width() * 0.62, screen_height() * 0.52);
+                        }
+                        app.draw_menu();
+                    }
+                }
+                if k == 2 {
+                    get_screen_data().export_png(&format!("{shot}_{nm}{b}.png"));
+                }
+                next_frame().await;
+            }
+            (app.hud.display, app.help) = (None, false);
+        }
+    }
+}
+
 /// Pictures of the screens for LL_UI, with the time the interface takes.
 pub async fn shots(app: &mut App, shot: &str) {
+    app.state = State::Play;
     let snap = |app: &mut App, nm: &str| {
         for _ in 0..2 {
+            if touch::on() {
+                let m = app.ui.mouse;
+                app.touch_tick();
+                app.ui.mouse = m;
+            }
             clear_background(BLACK);
             app.draw_world();
             app.ui.pressed = false;
             app.draw_land();
             app.draw_hud();
+            app.tch.frame_done();
         }
         get_screen_data().export_png(&format!("{shot}_ui_{nm}.png"));
     };
@@ -1405,7 +1605,7 @@ pub async fn shots(app: &mut App, shot: &str) {
     app.hud.banner = None;
     app.ui.mouse = vec2(200.0, 28.0);
     snap(app, "tip");
-    app.ui.mouse = vec2(screen_width() - 220.0, TOP_H + 110.0);
+    app.ui.mouse = vec2(screen_width() - 220.0, top_h() + 110.0);
     snap(app, "build");
     app.ui.mouse = away;
     app.paused = true;
@@ -1459,19 +1659,22 @@ pub async fn shots(app: &mut App, shot: &str) {
         snap(app, &format!("emp{i:02}"));
     }
     app.panel = None;
+    if touch::on() {
+        phone::shots(app, &snap);
+    }
     for nm in ["waking", "end", "menu"] {
         clear_background(BLACK);
-        app.draw_world();
         match nm {
-            "waking" => {
-                app.draw_waking(0.6);
+            "waking" => app.draw_waking(1.0, 0.6),
+            "end" => {
+                app.draw_world();
+                app.draw_hud();
+                app.roomy("end", 850.0, 440.0, |a| a.draw_end());
+            }
+            _ => {
+                app.draw_city(1.0);
                 app.draw_menu();
             }
-            "end" => {
-                app.draw_hud();
-                app.draw_end();
-            }
-            _ => app.draw_menu(),
         }
         get_screen_data().export_png(&format!("{shot}_ui_{nm}.png"));
     }
@@ -1489,11 +1692,12 @@ pub async fn shots(app: &mut App, shot: &str) {
         }
         eprintln!("interface time, {nm}: {ms:.2} ms");
     }
-    // the real frame loop: the city being made behind the menu, the menu, a new game, a panel opening
+    neon::sleep();
+    // the real frame loop: the menu, the loading screen of a new game, the game, a panel opening, back to the menu
     app.ui.kit.still = false;
     app.to_menu();
     app.title = false;
-    for (nm, secs) in [("live_waking", 0.6), ("live_menu", 9.0), ("live_start", 0.5), ("live_game", 3.0), ("live_panel", 1.0), ("live_quit", 0.5)] {
+    for (nm, secs) in [("live_menu", 3.0), ("live_start", 0.5), ("live_game", 4.0), ("live_panel", 1.0), ("live_quit", 0.5)] {
         match nm {
             "live_start" => app.start_game(Diff::Normal),
             "live_game" => app.tut = None,

@@ -40,7 +40,7 @@ impl App {
         let body_h = self.ui.lines(&d.body, iw, 18) as f32 * 22.5;
         let opts_h = match &d.result { Some((res, _)) => 112.0 + res.split('\n').map(|l| self.ui.lines(l, iw, 17)).sum::<usize>() as f32 * 22.0, None => 34.0 + d.opts.len() as f32 * 50.0 };
         let h = 118.0 + body_h + opts_h;
-        let r = Rect::new(((sw - w) / 2.0).round(), ((sh - h) / 2.0).max(TOP_H + 10.0).round(), w, h);
+        let r = Rect::new(((sw - w) / 2.0).round(), ((sh - h) / 2.0).max(if touch::on() { 10.0 } else { top_h() + 10.0 }).round(), w, h);
         epic_frame(r, accent, t);
         let (x, mut y) = (r.x + 30.0, r.y + 28.0);
         self.ui.pill(if d.tag == 1 { "NEGOTIATION" } else { "BREAKING" }, x, y, 12, accent);
@@ -121,7 +121,7 @@ impl App {
         // price tags on top of every outline
         for (bx, by, afford) in labels {
             let (cx, cy) = v.w2s((bx as f32 + 0.5) * ROAD, (by as f32 + 0.5) * ROAD);
-            if cy < TOP_H + 40.0 || cx > screen_width() - SIDE_W {
+            if cy < top_h() + 40.0 || cx > screen_width() - self.side_w() {
                 continue;
             }
             let price = fmt_cash(g.land_price(bx, by));
@@ -145,16 +145,21 @@ impl App {
                 self.ui.text_c(&use_s, cx, b.y + 50.0, 12, MUTED);
             }
         }
-        if !land_mode || self.over_ui(self.ui.mouse) {
+        // a finger picks a block and gets its card at the side
+        let phone = touch::on();
+        if !land_mode || (!phone && self.over_ui(self.ui.mouse)) {
             return;
         }
         let (wx, wy) = v.s2w(self.ui.mouse.x, self.ui.mouse.y);
-        if let Some((bx, by)) = bidx(wx, wy) {
+        if let Some((bx, by)) = if phone { self.tch.block } else { bidx(wx, wy) } {
             let (lx, ly) = (bx as f32 * ROAD, by as f32 * ROAD);
             let res = g.can_buy_land(bx, by);
             let mine = g.land_owner(bx, by) == 0;
             let col = match &res { Ok(_) => ACID, Err(_) if mine => ACID, Err(_) => BAD };
             v.quad(lx, ly, ROAD, ROAD, rgba(col, 0.12), col, 3.0);
+            if phone {
+                return;
+            }
             // everything worth knowing before you pay
             let a = areas::area(bx as i32, by as i32);
             let facts: Vec<_> = self.block_facts(bx, by).into_iter().filter(|f| f.0 != "Price").collect();
@@ -166,9 +171,9 @@ impl App {
             };
             let (w, iw) = (308.0, 280.0);
             let h = 74.0 + self.ui.lines(a.desc, iw, 14) as f32 * 17.5 + facts.len() as f32 * 20.0 + note.as_ref().map_or(0.0, |n| self.ui.lines(n, iw, 14) as f32 * 17.5 + 6.0) + (self.ui.lines(&last, iw, 15) as f32 - 1.0) * 18.75;
-            let (sw, sh) = (screen_width() - SIDE_W, screen_height());
+            let (sw, sh) = (screen_width() - self.side_w(), screen_height());
             let mx = if self.ui.mouse.x + 22.0 + w > sw - 8.0 { self.ui.mouse.x - 22.0 - w } else { self.ui.mouse.x + 22.0 };
-            let my = (self.ui.mouse.y + 12.0).min(sh - h - 10.0).max(TOP_H + 10.0);
+            let my = (self.ui.mouse.y + 12.0).min(sh - h - 10.0).max(top_h() + 10.0);
             let b = Rect::new(mx.round(), my.round(), w, h);
             theme::panel(b);
             let x = b.x + 14.0;
@@ -190,10 +195,13 @@ impl App {
     }
     /// Headlines and running effects under the top bar.
     pub fn draw_news(&mut self) {
-        let g = self.g.as_ref().unwrap();
-        let sw = screen_width() - SIDE_W;
-        let y = TOP_H;
+        let sw = screen_width() - self.side_w();
+        let y = top_h();
         let h = 24.0;
+        if touch::on() {
+            self.tch.covers(Rect::new(0.0, y, sw, 20.0));
+        }
+        let g = self.g.as_ref().unwrap();
         let mods: Vec<(String, bool)> = g
             .mods
             .iter()

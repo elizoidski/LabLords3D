@@ -3,6 +3,7 @@
 
 #[link(wasm_import_module = "env")]
 unsafe extern "C" {
+    fn ll_shown();
     fn ll_save(slot: u32, p: *const u8, n: usize) -> bool;
     fn ll_saved_len(slot: u32) -> i32;
     fn ll_saved_get(p: *mut u8);
@@ -18,8 +19,20 @@ unsafe extern "C" {
     fn ll_display_len() -> i32;
     fn ll_display_get(p: *mut u8);
     fn ll_keep_display(p: *const u8, n: usize);
+    fn ll_coarse() -> bool;
+    fn ll_touch_wish() -> i32;
+    fn ll_keep_touch_wish(n: i32);
+    fn ll_ratio() -> f32;
+    fn ll_inset(side: i32) -> f32;
+    fn ll_buzz(ms: i32);
+    fn ll_leaving() -> bool;
+    fn ll_installed() -> bool;
 }
 
+/// The game has drawn something, so the page's loading screen can go.
+pub fn shown() {
+    unsafe { ll_shown() }
+}
 /// Keep a saved game in this browser (slot 0 is the player's own, 1 the autosave). False when the browser will not (private window, no room).
 pub fn save(slot: u32, b: &[u8]) -> bool {
     unsafe { ll_save(slot, b.as_ptr(), b.len()) }
@@ -72,4 +85,36 @@ pub fn keep_display(s: &str) {
 /// Tell the page if a game is going on, so that it asks before it is closed.
 pub fn playing(on: bool) {
     unsafe { ll_playing(on) }
+}
+
+// ---------- phones ----------
+/// Is a finger what this device is mostly used with?
+pub fn coarse() -> bool {
+    unsafe { ll_coarse() }
+}
+/// Touch controls, as chosen in this browser: 0 by the device, 1 on, 2 off.
+pub fn touch_wish() -> u8 {
+    unsafe { ll_touch_wish() as u8 }
+}
+pub fn keep_touch_wish(n: u8) {
+    unsafe { ll_keep_touch_wish(n as i32) }
+}
+/// Real pixels of the picture for one of the page's.
+pub fn ratio() -> f32 {
+    unsafe { ll_ratio() }.max(0.1)
+}
+/// What a notch and the gesture bar cover, in the page's pixels: left, top, right, bottom of the picture.
+pub fn insets() -> [f32; 4] {
+    std::array::from_fn(|i| unsafe { ll_inset(i as i32) })
+}
+pub fn buzz(ms: u32) {
+    unsafe { ll_buzz(ms as i32) }
+}
+/// Is this the last frame before the page goes out of sight? (A phone may never bring it back.)
+pub fn leaving() -> bool {
+    unsafe { ll_leaving() }
+}
+/// Was the game started from the home screen? Then nothing is in the way already.
+pub fn installed() -> bool {
+    unsafe { ll_installed() }
 }
