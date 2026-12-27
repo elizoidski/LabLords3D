@@ -421,9 +421,10 @@ var Module;
 var wasm_exports;
 
 function resize(canvas, on_resize) {
-    var dpr = dpi_scale();
-    var displayWidth = canvas.clientWidth * dpr;
-    var displayHeight = canvas.clientHeight * dpr;
+    // (phones: lablords.js says how many real pixels go into one of the page's, and turns the picture)
+    var dpr = window.ll_view ? ll_view.ratio() : dpi_scale();
+    var displayWidth = Math.floor(canvas.clientWidth * dpr);
+    var displayHeight = Math.floor(canvas.clientHeight * dpr);
 
     if (canvas.width != displayWidth ||
         canvas.height != displayHeight) {
@@ -609,6 +610,7 @@ function texture_size(internalFormat, width, height) {
 }
 
 function mouse_relative_position(clientX, clientY) {
+    if (window.ll_view) return ll_view.point(clientX, clientY);
     var targetRect = canvas.getBoundingClientRect();
 
     var x = (clientX - targetRect.left) * dpi_scale();
@@ -1273,7 +1275,7 @@ var importObject = {
             };
 
             canvas.addEventListener("touchstart", function (event) {
-                event.preventDefault();
+                if (event.cancelable) event.preventDefault();
 
                 for (const touch of event.changedTouches) {
                     let relative_position = mouse_relative_position(touch.clientX, touch.clientY);
@@ -1281,7 +1283,7 @@ var importObject = {
                 }
             });
             canvas.addEventListener("touchend", function (event) {
-                event.preventDefault();
+                if (event.cancelable) event.preventDefault();
 
                 for (const touch of event.changedTouches) {
                     let relative_position = mouse_relative_position(touch.clientX, touch.clientY);
@@ -1289,7 +1291,7 @@ var importObject = {
                 }
             });
             canvas.addEventListener("touchcancel", function (event) {
-                event.preventDefault();
+                if (event.cancelable) event.preventDefault();
 
                 for (const touch of event.changedTouches) {
                     let relative_position = mouse_relative_position(touch.clientX, touch.clientY);
@@ -1297,7 +1299,7 @@ var importObject = {
                 }
             });
             canvas.addEventListener("touchmove", function (event) {
-                event.preventDefault();
+                if (event.cancelable) event.preventDefault();
 
                 for (const touch of event.changedTouches) {
                     let relative_position = mouse_relative_position(touch.clientX, touch.clientY);

@@ -238,7 +238,7 @@ impl App {
         let now = get_time();
         let dt = ((now - self.scene.last) as f32).clamp(0.0, 0.1);
         self.scene.last = now;
-        let (mx, my) = mouse_position();
+        let (mx, my) = self.point();
         let (mwx, mwy) = v.s2w(mx, my);
         // on Low nothing moves by itself except what fights and who walks
         let (calm, ultra) = (crate::low::low(), crate::low::ultra());
@@ -1144,7 +1144,7 @@ impl App {
             };
             let land = game::bidx(gx, gy).map(|(bx, by)| richness(bx, by)).unwrap_or(1.0);
             let why = if k.is_lab() && ok { format!("{}  ({} land x{:.2})", why, land_word(land), land) } else { why };
-            let lock = if self.build_lock { "  [lock on, B]" } else { "  [lock off, B]" };
+            let lock = if touch::on() { "" } else if self.build_lock { "  [lock on, B]" } else { "  [lock off, B]" };
             tip = Some((if matches!(k, BT::Wall | BT::Spikes) { format!("{}   (drag to lay a line){}", why, lock) } else { format!("{}{}", why, lock) }, col));
             // drag-line ghosts for walls and spikes
             if let Some(d) = &self.drag {
@@ -1300,6 +1300,11 @@ impl App {
         crate::weather::draw_weather(&v, t, &g.wx, dark);
         if !crate::low::low() {
             draw_texture_ex(&self.vignette, 0.0, 0.0, WHITE, DrawTextureParams { dest_size: Some(vec2(sw, sh)), ..Default::default() });
+        }
+        if touch::on() {
+            // (the bar with the buttons says it)
+            self.tch.note = tip.map(|(s, col)| (tally.take().unwrap_or(s), col));
+            tip = None;
         }
         if let Some((s, col)) = tip {
             let tw = self.ui.measure(&s, 15) + 14.0;

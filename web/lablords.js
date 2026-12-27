@@ -5,8 +5,12 @@
     const LEVEL = "LabLords3D.graphics"; // 0 low, 1 medium, 2 high, 3 ultra low
     const DISPLAY = "LabLords3D.display"; // resolution and the like, as text
     let display = null;
+    const TOUCH = "LabLords3D.touch"; // touch controls: 0 by the device, 1 on, 2 off
     let slot = null; // the saved game's bytes, read once
-    let voice = null, waiting = false;
+    // one player for every recording: iPhones only let one make a sound that was first started by a tap
+    const player = new Audio();
+    let voice = 0, waiting = false; // the number of the recording being played, 0 for none
+    let voices = 0;
     let inside = true, playing = false;
 
     function read(k) {
@@ -30,9 +34,127 @@
     const context = canvas.getContext;
     canvas.getContext = (kind, o) => context.call(canvas, kind, Object.assign({ antialias: level() === 1 || level() === 2, alpha: false }, o));
     function hush() {
-        if (voice) { voice.onplaying = voice.onerror = null; voice.pause(); }
-        voice = null;
+        if (voice) player.pause();
+        player.onplaying = player.onerror = player.onended = null;
+        voice = 0;
         waiting = false;
+    }
+
+    // ---------- phones: the size of the picture, which way round it is, and what covers its edges ----------
+    const coarse = matchMedia("(pointer: coarse)");
+    const apple = "standalone" in navigator; // iPhone and iPad
+    const app = () => navigator.standalone === true || matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches && !document.fullscreenElement;
+    let wish = 0;
+    try { wish = parseInt(localStorage.getItem(TOUCH), 10) || 0; } catch (e) { /* by the device */ }
+    const fingers = () => wish === 1 || (wish === 0 && coarse.matches);
+    let turned = false, wide = 0, leaving = false;
+    // (the page can only be asked for these through a style)
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
+    document.body.appendChild(probe);
+    let inset = [0, 0, 0, 0]; // left, top, right, bottom of the picture
+
+    // A phone held upright shows the picture lying down: turn the phone and it is right, even with the turning locked.
+    function lay() {
+        const w = window.innerWidth, h = window.innerHeight;
+        turned = fingers() && h > w && w < 700;
+        wide = w;
+        Object.assign(canvas.style, turned
+            ? { position: "fixed", left: 0, top: 0, width: h + "px", height: w + "px", transformOrigin: "0 0", transform: `translateX(${w}px) rotate(90deg)` }
+            : { position: "", left: "", top: "", width: "", height: "", transform: "" });
+        const p = getComputedStyle(probe), px = (k) => parseFloat(p["padding" + k]) || 0;
+        const [l, t, r, b] = [px("Left"), px("Top"), px("Right"), px("Bottom")];
+        inset = turned ? [t, r, b, l] : [l, t, r, b];
+        if (wasm_exports) resize(canvas, wasm_exports.resize);
+    }
+    window.ll_view = {
+        // (more than 2 is work that nobody can see)
+        ratio: () => fingers() ? Math.min(window.devicePixelRatio || 1, 2) : 1,
+        point: (cx, cy) => {
+            const k = window.ll_view.ratio();
+            if (turned) return { x: cy * k, y: (wide - cx) * k };
+            const r = canvas.getBoundingClientRect();
+            return { x: (cx - r.left) * k, y: (cy - r.top) * k };
+        },
+    };
+    lay();
+    // (the size is not always the final one when the news comes)
+    let again = 0;
+    function settle() {
+        lay();
+        clearTimeout(again);
+        again = setTimeout(lay, 350);
+    }
+    window.addEventListener("resize", settle);
+    window.addEventListener("orientationchange", settle);
+    document.addEventListener("fullscreenchange", settle);
+    coarse.addEventListener("change", settle);
+
+    // a note over the page, for what only the page knows
+    function hint(text) {
+        const el = document.createElement("div");
+        el.textContent = text;
+        el.style.cssText = "position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 18px);transform:translateX(-50%);width:max-content;max-width:82vw;box-sizing:border-box;padding:12px 18px;border-radius:12px;border:1px solid #b6ff3c;color:#dfe6ea;background:#141a20f2;font:15px/1.4 system-ui,sans-serif;text-align:center";
+        const gone = () => el.remove();
+        el.addEventListener("click", gone);
+        document.body.appendChild(el);
+        setTimeout(gone, 9000);
+    }
+    function full(on) {
+        if (app()) return;
+        if (!on) return document.exitFullscreen && document.exitFullscreen().catch(() => {});
+        // (the whole page, so that a turned picture stays turned)
+        const el = fingers() ? document.documentElement : canvas;
+        if (fingers() && (apple || !el.requestFullscreen)) return hint("For the whole screen: tap Share in your browser, then Add to Home Screen, and start Lab Lords from there.");
+        el.requestFullscreen({ navigationUI: "hide" }).then(() => {
+            if (fingers() && screen.orientation && screen.orientation.lock) return screen.orientation.lock("landscape");
+        }).catch(() => {});
+    }
+    async function awake() {
+        // (a phone would go dark while the player only watches)
+        try { if (fingers() && navigator.wakeLock) await navigator.wakeLock.request("screen"); } catch (e) { /* low battery: let it sleep */ }
+    }
+    let tapped = false;
+    function first_tap() {
+        const a = window.ll_audio && window.ll_audio();
+        if (a && a.state !== "running" && !document.hidden) a.resume();
+        if (tapped || !fingers()) return;
+        tapped = true;
+        // a moment of silence, so that recordings may be played later on
+        if (!voice) { player.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA="; player.play().catch(() => {}); }
+        // (on an iPad every swipe down would leave full screen again)
+        if (!apple && !app()) full(true);
+        awake();
+        history.pushState("game", "");
+    }
+    document.addEventListener("touchend", first_tap, { capture: true, passive: true });
+    // the back button closes what is open, like Esc, as long as there is something to lose
+    window.addEventListener("popstate", () => {
+        if (!playing || !fingers()) return;
+        history.pushState("game", "");
+        press("Escape");
+    });
+    function press(code) {
+        canvas.dispatchEvent(new KeyboardEvent("keydown", { code }));
+        setTimeout(() => canvas.dispatchEvent(new KeyboardEvent("keyup", { code })), 120);
+    }
+    for (const kind of ["gesturestart", "dblclick", "selectstart"]) document.addEventListener(kind, (e) => { if (fingers()) e.preventDefault(); });
+    // a good shake of the phone, and the crew dances (iPhones would ask first, so they go without)
+    let shook = 0, shakes = 0;
+    if (!apple) window.addEventListener("devicemotion", (e) => {
+        const a = e.acceleration;
+        if (!a || !tapped || Math.hypot(a.x || 0, a.y || 0, a.z || 0) < 17) return;
+        const now = performance.now();
+        if (now - shook < 120) return;
+        shakes = now - shook < 700 ? shakes + 1 : 1;
+        shook = now;
+        if (shakes === 4) { shakes = -12; press("KeyY"); }
+    });
+    // the last frame before the page goes out of sight saves the game: phones close pages that nobody looks at
+    function leave() {
+        if (!wasm_exports || !wasm_memory || !fingers()) return;
+        leaving = true;
+        try { wasm_exports.frame(); } finally { leaving = false; }
     }
 
     miniquad_add_plugin({
@@ -60,12 +182,14 @@
                 ll_saved_when: function (k) { try { return parseFloat(localStorage.getItem(SLOTS[k] + ".when")) || 0; } catch (e) { return 0; } },
                 ll_voice_play: function (p, n, vol) {
                     hush();
-                    const a = voice = new Audio("voices/" + UTF8ToString(p, n));
+                    const a = voice = ++voices;
                     const ready = () => { if (voice === a) waiting = false; };
                     waiting = true;
-                    a.volume = vol;
-                    a.onplaying = a.onerror = ready;
-                    a.play().catch(ready);
+                    player.src = "voices/" + UTF8ToString(p, n);
+                    player.volume = vol;
+                    player.onplaying = player.onerror = ready;
+                    player.onended = () => { if (voice === a) voice = 0; };
+                    player.play().catch(ready);
                     setTimeout(ready, 8000);
                 },
                 ll_voice_stop: hush,
@@ -81,6 +205,20 @@
                 ll_display_get: (p) => { new Uint8Array(wasm_memory.buffer, p, display.length).set(display); },
                 ll_keep_display: (p, n) => { try { localStorage.setItem(DISPLAY, UTF8ToString(p, n)); } catch (e) { /* normal again next time */ } },
                 ll_playing: (on) => { playing = !!on; },
+                ll_coarse: () => coarse.matches,
+                ll_touch_wish: () => wish,
+                ll_keep_touch_wish: (n) => {
+                    wish = n;
+                    try { localStorage.setItem(TOUCH, String(n)); } catch (e) { /* by the device next time */ }
+                    // (not in the middle of a frame)
+                    setTimeout(lay, 0);
+                },
+                ll_ratio: () => window.ll_view.ratio(),
+                ll_inset: (side) => inset[side],
+                ll_buzz: (ms) => { if (navigator.vibrate) navigator.vibrate(ms); },
+                ll_leaving: () => leaving,
+                ll_installed: app,
+                sapp_set_fullscreen: full,
             });
         },
     });
@@ -119,8 +257,8 @@
     // quiet while the tab is hidden (the game itself stands still then)
     document.addEventListener("visibilitychange", () => {
         const a = window.ll_audio && window.ll_audio();
-        if (document.hidden) { if (a) a.suspend(); if (voice) voice.pause(); }
-        else { if (a) a.resume(); if (voice) voice.play().catch(() => {}); }
+        if (document.hidden) { leave(); if (a) a.suspend(); if (voice) player.pause(); }
+        else { if (a) a.resume(); if (voice) player.play().catch(() => {}); awake(); settle(); }
     });
     window.addEventListener("beforeunload", (e) => { if (playing) e.preventDefault(); });
 }());

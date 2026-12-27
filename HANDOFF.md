@@ -27,19 +27,11 @@ Where this section and the older notes disagree, this section is right.
 - Tests for those: `LL_TAKEOVER=1` gets rid of every gang in every way (add `LL_SAVE=<file>` to start from a copy of a saved game), and
   `LL_IDLE=1` with `LL_SAVE=<file>` checks the menu and the load button.
 - `release.ps1` builds the exe for sharing, without folder names from the PC it was built on.
-- Publishing: the owner asked on 24 December that every finished update also goes to GitHub, https://github.com/elizoidski/LabLords3D
-  (public, called "Lab Lords 3D", with no "v3" in the name). Once an update is built and tested:
-  1. Build with `release.ps1`.
-  2. Copy the changed files from `src` and `assets`, and this file, into the `github-upload` folder (the git checkout, beside the v3
-     folder). Do not copy the whole folder: its README, `.gitignore`, font license and `vendor` differ on purpose.
-  3. Search the files to be pushed and the exe for saves, keys, private notes, personal email addresses, the Windows username and
-     folder paths. Stop if anything turns up.
-  4. Look at the live repository and latest release first, since the owner also edits them on the website. Commit with the GitHub
-     noreply address and push. Never force-push.
-  5. Make a new release with the next version number and the exe attached as `LabLords3D.exe`. Leave the older releases up.
+- Publishing: build with `release.ps1`, check the files and the exe for saves, keys and folder names, then make a release with the exe attached as
+  `LabLords3D.exe`.
 - Known: the police shakedown convoy cannot reach 19 far blocks on the map's edge, so no convoy comes there. A few walkers can stand in
   shallow water. Some trees stand in crop fields.
-- **Browser version** (24 December): https://elizoidski.github.io/LabLords3D/, the same source built for `wasm32-unknown-unknown`. `web/build.ps1`
+- **Browser version** (24 December): this source built for `wasm32-unknown-unknown`. This version's is at https://bob-konad3.github.io/LabLords3D-release/. `web/build.ps1`
   writes the whole site to `target\web`. `src/web.rs` and `web/lablords.js` are the two halves of what only the browser needs: the save (the
   browser's local storage, same format as the file), the voices (fetched one at a time from `voices/`, not built in), pointer and keys.
   `web/gl.js` and `web/audio.js` come from miniquad and quad-snd: replace them when those crates change version.
@@ -47,8 +39,8 @@ Where this section and the older notes disagree, this section is right.
   - In `voices.rs`, `CLIPS[i].3` is the recording on Windows, but only its size and path in the browser (see the macro in main.rs).
   - To try it, serve `target\web` from any local web server (opening index.html as a file does not work).
   - The site is the `gh-pages` branch, which holds only the built files. After every update, with `main` pushed, from the git checkout:
-    `web\build.ps1`, then `git worktree add target\pages gh-pages` (once), `robocopy target\web target\pages /MIR /XF .git`, scan it as in step 3
-    of Publishing, commit in `target\pages` and `git push origin gh-pages`. GitHub shows it a minute or two later.
+    `web\build.ps1`, then `git worktree add target\pages gh-pages` (once), `robocopy target\web target\pages /MIR /XF .git`, check it as in
+    Publishing, commit in `target\pages` and `git push origin gh-pages`. GitHub shows it a minute or two later.
 - **Discord** (25 December, `src/presence.rs`, Windows only): shows the city, the act, the leader and the time played on the player's Discord
   profile, through Discord's local pipe, with no extra crate. `APP_ID` at the top of that file is the one setting: the Application ID
   from https://discord.com/developers/applications. While it is empty nothing starts. The test modes never use it. With an ID set, closing
@@ -67,6 +59,22 @@ Where this section and the older notes disagree, this section is right.
 - **Movement** (26 December, `blocky.rs`): `figure` takes a `Pose` with a `Step` (where in the stride) and returns the hands and the upper body; `act` holds the
   pastimes. `LL_MOVES=1` writes every movement as a sheet of steps. `game::FALLEN` (who just went down) is looks only and not saved.
 - **Extras** (26 December, `quirks.rs`): the cat, the fireworks and the visitor. `LL_QUIRKS=1` takes their pictures in the real world.
+- **Phones and tablets** (27 December, `src/touch.rs`, `src/phone.rs`, and the phone parts of `web/lablords.js`): `touch::on()` says if the game is played with
+  fingers. It is on when the device's main pointer is a finger, or by the player's choice (Display and touch). The computer's layout does not change with it off.
+  - `touch.rs` turns fingers into what the interface already knows (`ui.mouse`, `ui.pressed`) and handles the map: `tap_world`, `long_press`, `handle_touch`.
+    `App::sheet` and `strip` draw something as if it had a screen of its own (`window::Layer` in the vendored macroquad), scaled and scrolling under a finger.
+    `roomy` does that for a whole window that is too big for a phone.
+  - Everything that a finger can press has to lie under a `tch.covers(rect)` in the same frame, or the tap goes to the map.
+  - `phone.rs` has the layouts: `draw_phone` instead of the computer's bars, and `phone_menu`, `phone_pause`, `phone_map`, `phone_empire`, `phone_help`,
+    `phone_display`. A new key or button on the computer needs a place there too: the list in `phone_more` is the easy one.
+  - `touch::words` rewrites texts for someone without a keyboard (key names go away, clicks become taps). Add odd ones to `SAY`.
+  - Sizes: a screen of about 740 x 350 units at least, `touch::safe()` for the notch. `measure_screen` picks the size of a unit.
+  - The page turns the canvas by CSS when a phone is held upright (`lay` in lablords.js), draws at no more than 2 pixels per point, asks for full screen, keeps
+    the screen awake, and gives the game one last frame when it goes out of sight, in which it saves (`web::leaving`).
+  - `display::ease` makes the 3D picture smaller when a phone is slow, and takes Ultra Low in the end if the player never picked a level.
+  - Tests: `LL_TOUCH=1` plays with fingers on a computer (the mouse is the finger), with `LL_DPR=2` for the pixels per point and `LL_NOTCH=47` for a notch. With
+    `LL_UI=1` it takes the pictures of the phone's screens too. `LL_THUMB=3000` taps and drags all over the game (`LL_SEED` for other taps). Also try the page
+    itself in a browser's phone view, at 844 x 390, 667 x 375, upright, and as a tablet.
 - After changing keys or the main loop, start the game and use it by hand (`xdotool` will do): the tests above call the drawing directly and would not notice
   that no key works.
 
@@ -138,6 +146,7 @@ window and need both `LL_TEST=20` and `LL_SHOT=<folder\prefix>` for the pictures
 | `LL_MOVES=1`, `LL_QUIRKS=1` | Sheets of every movement, and the cat, fireworks and visitor in the city |
 | `LL_RES=1` | Goes through the display settings and compares pictures |
 | `LL_BLOCKS=1`, `LL_MODELS=1` | Pictures of each new block and of every model |
+| `LL_THUMB=3000` | Random taps and drags with touch controls; add `LL_TOUCH=1 LL_W=506 LL_H=234 LL_DPR=0.6` |
 | `LL_DELETE=1` | Sells every building at once and plays on for two minutes |
 | `LL_PICK=1` | Simulated clicks on 3D buildings and crew |
 | `LL_PERF=1` | Frame time at several zooms |
@@ -149,7 +158,7 @@ PowerShell example: `$env:LL_FUZZ='20'; .\target\release\lablords.exe | Out-Host
 
 Last results: stuck 0.28% of two-second walks (1.86% with v9's steering), nobody inside a rival building, traffic
 overlap 0.06%, 20-minute fuzz runs in all four cities without a crash, slowest measured view about 10 ms a frame
-on an RTX 5070.
+on a fast desktop graphics card.
 
 ## Guesses nobody has confirmed
 - The default camera angle (`render::PITCH`).
@@ -173,18 +182,18 @@ on an RTX 5070.
 3. (Done in 3D v2: rubble and scorch marks, see src/game.rs SCARS and world3d.rs.)
 4. More block types, such as a harbour front, a stadium or a train station by the tracks.
 5. (Done, see "Graphics levels".) A quality setting for slower PCs, and cached geometry for blocks that do not move.
-6. Gameplay additions, agreed with the owner first.
+6. Gameplay additions.
 
 ## 3D v2 (this copy)
 - src/post.rs: the scene renders into a 4x MSAA target, then a bright pass and blur at quarter size, a colour grade
   (night uniform) and additive bloom. On for Medium and High (low.rs). LL_NOPOST=1 starts with it
   off, LL_BLOOMONLY=1 draws only the bloom (debug). The bright pass flips Y once; the blur passes must not.
-- Perf note: under the container's software GL the glow costs far more than on a real GPU; LL_PERF numbers with
+- Perf note: under software GL the glow costs far more than on a real GPU; LL_PERF numbers with
   the glow on include a GPU flush, so compare with LL_NOPOST=1 only as a rough guide.
-- **Asked for by the owner:** there is no fog of war. `compute_fog` marks everything seen, so the gray drawing in blocky.rs is unused.
+- **On purpose:** there is no fog of war. `compute_fog` marks everything seen, so the gray drawing in blocky.rs is unused.
   The Camera post did nothing else and left the build tab (old saves may still hold one); the Spy satellite keeps its effect on covert ops.
   Night, fog, sand and snow are kept light so the ground stays readable (`M::world`, `draw_weather`).
-- **Rule change, asked for by the owner:** all crew of all gangs phase through buildings, walls and scenery. It is one
+- **Rule change:** all crew of all gangs phase through buildings, walls and scenery. It is one
   switch, `nav::PHASE`; false brings back route finding. With it on, `LL_MOVE` is expected to find crew inside buildings.
 - SCARS (game.rs) is a visual list filled when a building dies; world3d.rs draws scorch, embers and rubble.
 - Minimap (main.rs draw_minimap) draws land blocks by owner. Self-test adds a `_rubble` shot.
@@ -198,7 +207,7 @@ on an RTX 5070.
 - **Voices:** `assets/voices/lines.txt` lists every spoken line. `src/voices.rs` plays them: dialogue boxes find their clip by the
   words on screen, and short lines (leaders, the captain) are asked for with `lead_say` / `cop_say` and shown as a subtitle. If
   you change a character's words, change them in `lines.txt` too, delete that clip and run `record.ps1` then `record.ps1 -Index`
-  (in `LABlords3D\voice-work\voxcpm2`), which writes `src/voice_clips.rs`. `LL_VOICES=1` checks that every line has a clip.
+  (the recording tools are not in this repository), which writes `src/voice_clips.rs`. `LL_VOICES=1` checks that every line has a clip.
   Haggling is recorded without the product, amount and price, which change every time. Alliance messages in the corner are not voiced.
 
 ## Graphics levels (Ultra Low, Low, Medium, High)

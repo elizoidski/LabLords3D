@@ -46,12 +46,20 @@ impl App {
     /// The dialogue box rect along the bottom of the map.
     pub fn talk_rect(&self, h: f32) -> Rect {
         let (sw, sh) = (screen_width(), screen_height());
-        let x0 = MINI + 26.0;
-        let x1 = sw - SIDE_W - 12.0;
+        if touch::on() {
+            return self.phone_talk();
+        }
+        let x0 = mini_w() + 26.0;
+        let x1 = sw - self.side_w() - 12.0;
         Rect::new(x0, sh - h - 10.0, (x1 - x0).max(300.0), h)
     }
     /// Where the speaker's portrait goes for a dialogue box: bottom left, taller than the box.
     pub fn talk_face(r: Rect) -> Rect {
+        if touch::on() {
+            // (smaller where the box is narrow)
+            let w = if r.w < 480.0 { 56.0 } else { 76.0 };
+            return Rect::new(r.x + 8.0, r.y + r.h - 8.0 - w * 1.25, w, w * 1.25);
+        }
         let w = (r.w * 0.3).clamp(110.0, 236.0).min((screen_height() - 120.0) * 0.4);
         Rect::new(r.x + 10.0, r.y + r.h - 10.0 - w * 1.25, w, w * 1.25)
     }
@@ -85,8 +93,9 @@ impl App {
         let tx = p.right() + 16.0;
         let tw = r.right() - tx - 12.0;
         let name = who_name(who);
-        let mut ns = 17u16;
-        while ns > 12 && self.ui.measure_title(&name, ns) > tw {
+        let phone = touch::on();
+        let mut ns = if phone { 15 } else { 17u16 };
+        while ns > if phone { 9 } else { 12 } && self.ui.measure_title(&name, ns) > tw - if phone { 170.0 } else { 0.0 } {
             ns -= 1;
         }
         self.ui.title(&name, tx, r.y + 26.0, ns, accent);
@@ -94,6 +103,10 @@ impl App {
         let mut cut = shown;
         while cut > 0 && !text.is_char_boundary(cut) {
             cut -= 1;
+        }
+        if phone {
+            let size = [16u16, 14, 13].into_iter().find(|s| self.ui.lines(text, tw, *s) as f32 * *s as f32 * 1.25 < r.h - 48.0).unwrap_or(12);
+            return self.ui.wrap(&text[..cut], tx, r.y + 51.0, tw, size, INK);
         }
         // smaller type when it would run into the buttons
         let size = if self.ui.lines(text, tw, 17) > 3 { 15 } else { 17 };
@@ -151,26 +164,29 @@ impl App {
             self.tut_done_t += dt;
         }
         let r = self.talk_rect(150.0);
-        let text = if done && !step.done.is_empty() { step.done } else { step.text };
+        let text = if done && !step.done.is_empty() { step.done } else { phone::TUT.iter().find(|t| touch::on() && t.0 == i).map_or(step.text, |t| t.1) };
         let age = if done { self.tut_done_t } else { self.tut_age };
         let accent = c(0xe0a030);
         self.talk_box(r, Who::Guide, text, age, accent);
+        let phone = touch::on();
         // progress dots
         for k in 0..TUT.len() {
-            draw_circle(r.x + r.w - 16.0 - (TUT.len() - 1 - k) as f32 * 12.0, r.y + 18.0, 3.5, if k < i { accent } else if k == i { WHITE } else { rgba(MUTED, 0.5) });
+            draw_circle(r.x + r.w - 16.0 - (TUT.len() - 1 - k) as f32 * 12.0, if phone { r.y + r.h - 9.0 } else { r.y + 18.0 }, if phone { 2.5 } else { 3.5 }, if k < i { accent } else if k == i { WHITE } else { rgba(MUTED, 0.5) });
         }
         let mut next = false;
-        let by = r.y + r.h - 40.0;
-        if step.cond > 0 && !done {
+        // (on a phone the buttons are beside the name)
+        let by = if phone { r.y + 5.0 } else { r.y + r.h - 40.0 };
+        if step.cond > 0 && !done && !phone {
             self.ui.text_r("Do it to go on, or", r.x + r.w - 208.0, by + 20.0, 14, MUTED);
         }
+        let narrow = phone && r.w < 480.0;
         let nl = if i + 1 == TUT.len() { "Got it" } else if done { "Next (Enter)" } else if step.cond > 0 { "Skip" } else { "Next (Enter)" };
-        if self.ui.button(Rect::new(r.x + r.w - 200.0, by, 116.0, 30.0), nl, true, accent) || (is_key_pressed(KeyCode::Enter) && (done || step.cond == 0)) {
+        if self.ui.button(Rect::new(r.x + r.w - if narrow { 152.0 } else { 200.0 }, by, if narrow { 68.0 } else { 116.0 }, 30.0), nl, true, accent) || (is_key_pressed(KeyCode::Enter) && (done || step.cond == 0)) {
             next = true;
         }
         if self.ui.button(Rect::new(r.x + r.w - 78.0, by, 66.0, 30.0), "Close", true, rgba(MUTED, 0.3)) {
             self.tut = None;
-            self.toast_tip("Tutorial closed. F1 lists every key.");
+            self.toast_tip(if touch::on() { "Tutorial closed. More > Help lists every move." } else { "Tutorial closed. F1 lists every key." });
             return;
         }
         if done && self.tut_done_t > 3.5 && !self.voice.talking() {
@@ -217,7 +233,7 @@ impl App {
         self.talk_box(r, tk.who, &tk.text, self.talk_age, accent);
         let left = self.g.as_ref().map(|g| g.v9.talks.len()).unwrap_or(1);
         let lab = if left > 1 { "Next (Enter)" } else { "OK (Enter)" };
-        let by = r.y + r.h - 40.0;
+        let by = if touch::on() { r.y + 5.0 } else { r.y + r.h - 40.0 };
         let typed = self.talk_age * 70.0 >= tk.text.len() as f32;
         let mut go = self.ui.button(Rect::new(r.x + r.w - 140.0, by, 130.0, 30.0), lab, true, accent) || is_key_pressed(KeyCode::Enter);
         // lines nobody has to answer go away by themselves
@@ -243,9 +259,12 @@ impl App {
         let (sw, sh) = (screen_width(), screen_height());
         theme::dim(0.45);
         let accent = FAC[f.min(NF - 1)].c;
-        let w = (sw - SIDE_W - 40.0).min(900.0);
+        let w = (sw - self.side_w() - 40.0).min(900.0);
         let h = 250.0;
-        let r = Rect::new((sw - SIDE_W - w) / 2.0, sh - h - 30.0, w, h);
+        if touch::on() {
+            self.tch.covers(Rect::new(0.0, 0.0, sw, sh));
+        }
+        let r = Rect::new((sw - self.side_w() - w) / 2.0, sh - h - 30.0, w, h);
         if self.haggle_seen != Some((d.title.clone(), d.result.is_some())) {
             self.haggle_seen = Some((d.title.clone(), d.result.is_some()));
             self.haggle_age = 0.0;
@@ -302,7 +321,8 @@ impl App {
             return;
         }
         self.tips_seen.push(key);
-        if let Some((_, s)) = TIPS.iter().find(|(k, _)| *k == key) {
+        let phone = phone::TIPS.iter().find(|(k, _)| touch::on() && *k == key);
+        if let Some((_, s)) = phone.or_else(|| TIPS.iter().find(|(k, _)| *k == key)) {
             self.tips.push((s.to_string(), 0.0));
         }
     }
@@ -394,8 +414,8 @@ impl App {
     pub fn draw_topleft(&mut self) {
         let Some(g) = self.g.as_ref() else { return };
         let x = 12.0;
-        let mut y = TOP_H + 34.0;
-        let w = 340.0f32.min(screen_width() - SIDE_W - 30.0);
+        let mut y = top_h() + 34.0;
+        let w = 340.0f32.min(screen_width() - self.side_w() - 30.0);
         // act
         let a = g.v9.act.min(ACTS.len() - 1);
         let act = &ACTS[a];
@@ -558,7 +578,7 @@ impl App {
             theme::plate(x - nw / 2.0 - 11.0, base + 9.0, nw + 22.0, 22.0, 0.85);
             self.ui.text_c(nm, x, base + 25.0, 15, lighten(LEADERS[i].col, 0.2));
         }
-        self.ui.title_c("PRESS ANY KEY", sw / 2.0, sh * 0.54, 20, rgba(WHITE, 0.55 + 0.45 * (t * 2.0).sin()));
+        self.ui.title_c(if touch::on() { "TAP TO START" } else { "PRESS ANY KEY" }, sw / 2.0, sh * 0.54, 20, rgba(WHITE, 0.55 + 0.45 * (t * 2.0).sin()));
         self.ui.text_r(hud::VERSION, sw - 16.0, sh - 14.0, 14, MUTED);
     }
 
@@ -693,6 +713,7 @@ impl App {
 
 /// Shorten a line with "..." so it fits.
 pub fn clip(ui: &Ui, s: &str, w: f32, size: u16) -> String {
+    let s = &*touch::words(s);
     if ui.measure(s, size) <= w {
         return s.to_string();
     }

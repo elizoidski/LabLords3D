@@ -30,11 +30,13 @@ mod low;
 mod life;
 mod nav;
 mod portraits;
+mod phone;
 mod post;
 #[cfg(windows)]
 mod presence;
 mod render;
 mod theme;
+mod touch;
 mod town;
 mod trailer;
 mod ui7;
@@ -112,9 +114,9 @@ fn cursor_near_window() -> bool {
 /// The browser version? It has no window to close, and the browser keeps Ctrl+number for its tabs.
 const WEB: bool = cfg!(target_arch = "wasm32");
 
-const TOP_H: f32 = 56.0;
+/// Width of the panel on the right (`side_w` knows if it is there).
 const SIDE_W: f32 = 300.0;
-const MINI: f32 = 216.0;
+use touch::{mini_w, top_h};
 
 struct Ui {
     title: Font,
@@ -127,11 +129,14 @@ struct Ui {
     maxy: std::cell::Cell<f32>,
     /// v9: only this area takes the mouse while set (scrolled panels)
     clip: Option<Rect>,
+    /// a finger that is down on a panel: where it went down, where it is, and if it moves sideways (touch.rs)
+    finger: Option<(Vec2, Vec2, bool)>,
     /// eased values and the tooltip (theme.rs)
     kit: theme::Kit,
 }
 impl Ui {
     fn text(&self, s: &str, x: f32, y: f32, size: u16, col: Color) -> f32 {
+        let s = &*touch::words(s);
         if y > self.maxy.get() {
             self.maxy.set(y);
         }
@@ -141,6 +146,7 @@ impl Ui {
         draw_text_ex(s, x.round(), y.round(), TextParams { font: Some(&self.title), font_size: size, color: col, ..Default::default() }).width
     }
     fn measure(&self, s: &str, size: u16) -> f32 {
+        let s = &*touch::words(s);
         measure_text(s, Some(&self.body), size, 1.0).width
     }
     fn measure_title(&self, s: &str, size: u16) -> f32 {
@@ -148,6 +154,7 @@ impl Ui {
     }
     /// Word-wrapped text; returns the y after the last line.
     fn wrap(&self, s: &str, x: f32, mut y: f32, w: f32, size: u16, col: Color) -> f32 {
+        let s = &*touch::words(s);
         let lh = size as f32 * 1.25;
         let mut line = String::new();
         for word in s.split(' ') {
@@ -290,6 +297,8 @@ struct App {
     photo: bool,
     /// the map, area titles, fades and settings (hud.rs)
     hud: hud::Hud,
+    /// fingers, and what is open on a phone (touch.rs)
+    tch: touch::Touch,
 }
 
 fn cap_first(s: &str) -> String {
@@ -414,8 +423,11 @@ impl App {
         self.cy = self.cy.clamp(0.0, WH);
     }
     fn over_ui(&self, p: Vec2) -> bool {
+        if touch::on() {
+            return self.tch.over(p);
+        }
         let sw = screen_width();
-        self.g.as_ref().map(|g| g.decision.is_some()).unwrap_or(false) || self.talk_open().map(|r| r.contains(p) || Self::talk_face(r).contains(p)).unwrap_or(false) || (self.panel.is_some() && self.empire_rect().contains(p)) || p.y < TOP_H || p.x > sw - SIDE_W || self.mini_frame().contains(p) || self.hud.map || (self.paused && self.pause_rect().contains(p))
+        self.g.as_ref().map(|g| g.decision.is_some()).unwrap_or(false) || self.talk_open().map(|r| r.contains(p) || Self::talk_face(r).contains(p)).unwrap_or(false) || (self.panel.is_some() && self.empire_rect().contains(p)) || p.y < top_h() || p.x > sw - SIDE_W || self.mini_frame().contains(p) || self.hud.map || (self.paused && self.pause_rect().contains(p))
     }
 
     fn ent_at(g: &Game, wx: f32, wy: f32) -> Option<u32> {
@@ -474,7 +486,7 @@ impl App {
         }
         // formation: a wide block facing the way you're moving, tough melee up front,
         // shooters behind, medics at the back
-        let force = is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt);
+        let force = is_key_down(KeyCode::LeftAlt) || is_key_down(KeyCode::RightAlt) || (touch::on() && self.tch.walk);
         let attack = is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl);
         let mut list: Vec<(u32, i32, f32, f32)> = us.iter().filter_map(|id| g.get(*id)).map(|u| {
             let ut = u.ut().unwrap();
@@ -542,6 +554,7 @@ impl App {
             return;
         }
         let v = self.view();
+        let side = self.side_w();
         if btn == MouseButton::Left && !shift && self.mode == Mode::None && Self::pick(self.g.as_ref().unwrap(), &v, sx, sy).is_none() && self.folk_click(&v, sx, sy) {
             return;
         }
@@ -640,7 +653,7 @@ impl App {
                 if self.last_click.1 == id && now - self.last_click.0 < 0.35 {
                     // double-click: every building of that type on screen
                     let k = g.get(id).unwrap().kind;
-                    let area = Rect::new(0.0, TOP_H, screen_width() - SIDE_W, screen_height() - TOP_H);
+                    let area = Rect::new(0.0, top_h(), screen_width() - side, screen_height() - top_h());
                     self.marks.extend(g.ents.iter().filter(|e| e.kind == k && Game::sell_value(e).is_some() && area.contains(v.w2s(e.x, e.y).into())).map(|e| e.id));
                     self.last_click = (0.0, 0);
                 } else {
@@ -670,7 +683,7 @@ impl App {
             if self.last_click.1 == id && now - self.last_click.0 < 0.35 {
                 // double-click: every crew member of that type on screen
                 if let Some(k) = g.get(id).filter(|e| e.f == 0 && !e.is_b()).map(|e| e.kind) {
-                    let area = Rect::new(0.0, TOP_H, screen_width() - SIDE_W, screen_height() - TOP_H);
+                    let area = Rect::new(0.0, top_h(), screen_width() - side, screen_height() - top_h());
                     self.sel = g.ents.iter().filter(|e| e.f == 0 && e.kind == k && area.contains(v.w2sh(e.x, e.y, 14.0).into())).map(|e| e.id).collect();
                     self.last_click = (0.0, 0);
                     g.sfx(Sfx::Click);
@@ -721,7 +734,7 @@ impl App {
         if my >= sh - 3.0 { ey += sp; }
         // only while the pointer really is at the edge: once it leaves the window the last
         // position we were told about stays stuck there, and the map would scroll forever
-        if (ex != 0.0 || ey != 0.0) && cursor_near_window() {
+        if (ex != 0.0 || ey != 0.0) && !touch::on() && cursor_near_window() {
             self.cx += ex;
             self.cy += ey;
         }
@@ -729,7 +742,7 @@ impl App {
         if is_key_down(KeyCode::PageDown) { render::set_tilt(render::tilt() - dt * 0.6); }
         if is_key_pressed(KeyCode::End) { render::set_tilt(render::PITCH); }
         // on a slow PC, say once that there is a lighter setting
-        if !low::ultra() && !self.post.auto_off && std::env::var("LL_TEST").is_err() {
+        if !low::ultra() && !self.post.auto_off && !touch::on() && std::env::var("LL_TEST").is_err() {
             self.post.slow = if get_frame_time() > 1.0 / 30.0 { self.post.slow + get_frame_time().min(0.25) } else { (self.post.slow - get_frame_time()).max(0.0) };
             if self.post.slow > 6.0 {
                 self.post.auto_off = true;
@@ -855,6 +868,11 @@ impl App {
                 self.start_place(items[i]);
             }
         }
+        if touch::on() {
+            self.handle_touch(dt);
+            self.clamp_cam();
+            return;
+        }
         // wheel zoom around cursor (or scroll the Empire panel)
         let wh = mouse_wheel().1;
         if wh != 0.0 && self.panel.is_some() && self.empire_rect().contains(m) {
@@ -876,8 +894,8 @@ impl App {
         // minimap
         let mini = self.mini_rect();
         if is_mouse_button_down(MouseButton::Left) && !self.hud.map && mini.contains(m) && self.drag.is_none() && !(self.panel.is_some() && self.empire_rect().contains(m)) {
-            self.cx = (mx - mini.x) / MINI * WW;
-            self.cy = (my - mini.y) / MINI * WH;
+            self.cx = (mx - mini.x) / mini_w() * WW;
+            self.cy = (my - mini.y) / mini_w() * WH;
         }
         // world pointer
         for btn in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
@@ -900,65 +918,70 @@ impl App {
                 }
             }
             if is_mouse_button_released(d.btn) {
-                finish = Some((d.sx, d.sy, d.btn, d.moved, d.boxing));
+                finish = Some(d.moved);
             }
         }
-        if let Some((sx, sy, btn, moved, boxing)) = finish {
-            self.drag = None;
-            if boxing {
-                let v = self.view();
-                let area = Rect::new(sx.min(mx), sy.min(my), (sx - mx).abs(), (sy - my).abs());
-                let g = self.g.as_mut().unwrap();
-                if self.mode == Mode::Delete {
-                    let got = g.ents.iter().filter(|e| Game::sell_value(e).is_some() && area.contains(v.w2s(e.x, e.y).into())).map(|e| e.id);
-                    let n = self.marks.len();
-                    if shift {
-                        got.for_each(|id| {
-                            self.marks.remove(&id);
-                        });
-                    } else {
-                        self.marks.extend(got);
-                    }
-                    if self.marks.len() != n {
-                        g.sfx(Sfx::Click);
-                    }
-                    return;
-                }
-                let got: Vec<u32> = g.ents.iter().filter(|e| e.f == 0 && !e.is_b() && (area.contains(v.w2sh(e.x, e.y, 14.0).into()) || area.contains(v.w2s(e.x, e.y).into()))).map(|e| e.id).collect();
-                if !got.is_empty() {
-                    g.sfx(Sfx::Click);
-                }
-                if shift {
-                    for id in got {
-                        if !self.sel.contains(&id) {
-                            self.sel.push(id);
-                        }
-                    }
-                } else {
-                    self.sel = got;
-                }
-            } else if btn == MouseButton::Left && moved && matches!(self.mode, Mode::Place(BT::Wall) | Mode::Place(BT::Spikes)) {
-                let Mode::Place(k) = self.mode else { unreachable!() };
-                let v = self.view();
-                let (ax, ay) = v.s2w(sx, sy);
-                let (bx, by) = v.s2w(mx, my);
-                let g = self.g.as_mut().unwrap();
-                let n = g.place_line(k, ax, ay, bx, by);
-                if n > 0 {
-                    g.sfx(Sfx::Build);
-                    g.toast(&format!("Placed {} x {}.", n, k.d().name), false);
-                } else {
-                    g.sfx(Sfx::Err);
-                    g.toast("Couldn't place any there. Stay inside your turf and keep clear of buildings.", true);
-                }
-                if !shift {
-                    self.mode = Mode::None;
-                }
-            } else if !moved {
-                self.click_world(sx, sy, btn, shift);
-            }
+        if let Some(moved) = finish
+            && let Some(d) = self.drag.take()
+        {
+            if moved { self.drag_done(d, m, shift) } else { self.click_world(d.sx, d.sy, d.btn, shift) }
         }
         self.clamp_cam();
+    }
+
+    /// A box or a line of walls was drawn from where `d` began to (mx, my).
+    fn drag_done(&mut self, d: Drag, to: Vec2, shift: bool) {
+        let (Drag { sx, sy, btn, boxing, .. }, mx, my) = (d, to.x, to.y);
+        if boxing {
+            let v = self.view();
+            let area = Rect::new(sx.min(mx), sy.min(my), (sx - mx).abs(), (sy - my).abs());
+            let g = self.g.as_mut().unwrap();
+            if self.mode == Mode::Delete {
+                let got = g.ents.iter().filter(|e| Game::sell_value(e).is_some() && area.contains(v.w2s(e.x, e.y).into())).map(|e| e.id);
+                let n = self.marks.len();
+                if shift {
+                    got.for_each(|id| {
+                        self.marks.remove(&id);
+                    });
+                } else {
+                    self.marks.extend(got);
+                }
+                if self.marks.len() != n {
+                    g.sfx(Sfx::Click);
+                }
+                return;
+            }
+            let got: Vec<u32> = g.ents.iter().filter(|e| e.f == 0 && !e.is_b() && (area.contains(v.w2sh(e.x, e.y, 14.0).into()) || area.contains(v.w2s(e.x, e.y).into()))).map(|e| e.id).collect();
+            if !got.is_empty() {
+                g.sfx(Sfx::Click);
+            }
+            if shift {
+                for id in got {
+                    if !self.sel.contains(&id) {
+                        self.sel.push(id);
+                    }
+                }
+            } else {
+                self.sel = got;
+            }
+        } else if btn == MouseButton::Left && matches!(self.mode, Mode::Place(BT::Wall) | Mode::Place(BT::Spikes)) {
+            let Mode::Place(k) = self.mode else { unreachable!() };
+            let v = self.view();
+            let (ax, ay) = v.s2w(sx, sy);
+            let (bx, by) = v.s2w(mx, my);
+            let g = self.g.as_mut().unwrap();
+            let n = g.place_line(k, ax, ay, bx, by);
+            if n > 0 {
+                g.sfx(Sfx::Build);
+                g.toast(&format!("Placed {} x {}.", n, k.d().name), false);
+            } else {
+                g.sfx(Sfx::Err);
+                g.toast("Couldn't place any there. Stay inside your turf and keep clear of buildings.", true);
+            }
+            if !shift {
+                self.mode = Mode::None;
+            }
+        }
     }
 
     /// Change the graphics level and remember it for next time.
@@ -1648,6 +1671,13 @@ impl App {
                 }
                 played[i] = true;
                 n += 1;
+                // felt as well as heard, on a phone that can
+                match s {
+                    Sfx::Boom => touch::buzz(35),
+                    Sfx::Alarm => touch::buzz(180),
+                    Sfx::Done => touch::buzz(18),
+                    _ => {}
+                }
                 if let Some(snd) = self.sfx.get(i) {
                     play_sound(snd, PlaySoundParams { looped: false, volume: if s == Sfx::Shot { 0.25 } else { 0.45 } * self.hud.vol[1] });
                 }
@@ -1661,13 +1691,20 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         {
             web::playing(self.state == State::Play && self.g.as_ref().is_some_and(|g| g.over == 0 && self.hud.saved != Some(g.t)));
+            // (a phone may close the page as soon as nobody looks at it)
+            if web::leaving() && self.state == State::Play && self.g.as_ref().is_some_and(|g| g.decision.is_none()) {
+                self.autosave_after(5.0);
+            }
+            self.welcome_back(web::leaving());
         }
         self.ui.mouse = mouse_position().into();
         self.ui.pressed = is_mouse_button_pressed(MouseButton::Left);
+        self.touch_tick();
         if is_key_pressed(KeyCode::F11) || (is_key_pressed(KeyCode::Enter) && is_key_down(KeyCode::LeftAlt)) {
             self.toggle_fs();
         }
         self.display_tick();
+        self.ease();
         // the display settings: everything else waits, and gets no clicks or keys
         if self.hud.display.is_some() {
             if self.g.is_some() && (self.state != State::Menu || self.demo_load() >= 1.0) {
@@ -1675,7 +1712,8 @@ impl App {
             } else {
                 clear_background(BLACK);
             }
-            self.draw_display();
+            self.roomy("display", 664.0, if touch::on() { 400.0 } else { 0.0 }, |a| if touch::on() { a.phone_display() } else { a.draw_display() });
+            self.tch.frame_done();
             self.update_audio(dt);
             return;
         }
@@ -1697,8 +1735,9 @@ impl App {
                     self.draw_waking(ready);
                 }
                 if self.title {
+                    self.tch.covers(Rect::new(0.0, 0.0, screen_width(), screen_height()));
                     self.draw_title();
-                    if get_last_key_pressed().is_some() || is_mouse_button_pressed(MouseButton::Left) {
+                    if get_last_key_pressed().is_some() || self.ui.pressed {
                         self.title = false;
                         self.play(Sfx::Click);
                     }
@@ -1755,6 +1794,10 @@ impl App {
                 }
                 self.draw_world();
                 if self.photo && self.state == State::Play && self.cine.is_none() && !self.g.as_ref().is_some_and(|g| g.decision.is_some()) {
+                    if touch::on() {
+                        self.phone_photo();
+                    }
+                    self.tch.frame_done();
                     return;
                 }
                 self.draw_land();
@@ -1770,7 +1813,7 @@ impl App {
                 self.draw_hud();
                 if deciding {
                     self.ui.pressed = pressed;
-                    self.draw_decision();
+                    if touch::on() { self.phone_decision() } else { self.draw_decision() }
                 }
                 if self.state == State::Play && !deciding {
                     self.tips_tick(dt);
@@ -1787,7 +1830,7 @@ impl App {
                     self.draw_subtitle();
                 }
                 if self.state == State::End {
-                    self.draw_end();
+                    self.roomy("end", 850.0, 440.0, |a| a.draw_end());
                 }
             }
         }
@@ -1802,6 +1845,7 @@ impl App {
             self.voice.stop();
             self.hud.fresh();
         }
+        self.tch.frame_done();
         if self.hud.fade > 0.0 {
             theme::dim_black(theme::smooth(self.hud.fade));
             self.hud.fade -= dt * 2.4;
@@ -1811,6 +1855,7 @@ impl App {
 }
 
 fn conf() -> Conf {
+    touch::start();
     low::start();
     display::start();
     let size = display::first_size();
@@ -2054,6 +2099,7 @@ async fn main() {
         scene_parts: 0,
         photo: false,
         hud: hud::Hud::new(),
+        tch: Default::default(),
     };
 
     // Headless self-test: LL_TEST=<seconds> simulates a game, then saves screenshots.
@@ -3213,6 +3259,13 @@ async fn main() {
                 eprintln!("bench {name:10} {place:10} rules {:.2} city {:.2} readouts {:.2}, slowest {:.1} ms, {} faces", a * k, b * k, c * k, worst * 1000.0, app.scene_parts);
             }
         }
+        return;
+    }
+
+    if let Some(n) = std::env::var("LL_THUMB").ok().and_then(|n| n.parse().ok()) {
+        (app.music_on, app.title) = (false, false);
+        app.start_game(Diff::Easy);
+        phone::thumb(&mut app, n).await;
         return;
     }
 

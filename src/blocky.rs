@@ -1137,6 +1137,7 @@ fn shoot(rt: &RenderTarget, studs: &Texture2D, span: f32, look: f32, tilt: f32, 
     let eye = target + dir * span * 6.0;
     let mut m = M::studio(eye);
     build(&mut m);
+    let clip = unsafe { get_internal_gl().quad_gl.stash() };
     set_camera(&Camera3D {
         position: eye,
         target,
@@ -1152,6 +1153,7 @@ fn shoot(rt: &RenderTarget, studs: &Texture2D, span: f32, look: f32, tilt: f32, 
     clear_background(Color::new(0.0, 0.0, 0.0, 0.0));
     m.flush(studs);
     set_default_camera();
+    unsafe { get_internal_gl().quad_gl.unstash(clip) };
 }
 
 /// Draw a live model in the interface, filling the s x s square at (x, y).

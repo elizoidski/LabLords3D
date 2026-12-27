@@ -171,10 +171,20 @@ pub fn dim_black(a: f32) {
 /// Only draw inside `r` until `clip_off`.
 pub fn clip_on(r: Rect) {
     let d = screen_dpi_scale();
-    unsafe { get_internal_gl().quad_gl.scissor(Some(((r.x * d) as i32, (r.y * d) as i32, (r.w * d) as i32, (r.h * d) as i32))) };
+    let mut q = ((r.x * d) as i32, (r.y * d) as i32, (r.w * d) as i32, (r.h * d) as i32);
+    if let Some(l) = macroquad::window::layer() {
+        let u = macroquad::window::unit_scale();
+        (q.0, q.1) = (q.0 + (l.x * u) as i32, q.1 + (l.y * u) as i32);
+    }
+    // never past the edge of a list that this is part of
+    if let Some(o) = touch::OUTER.get() {
+        let (x, y) = (q.0.max(o.0), q.1.max(o.1));
+        q = (x, y, ((q.0 + q.2).min(o.0 + o.2) - x).max(0), ((q.1 + q.3).min(o.1 + o.3) - y).max(0));
+    }
+    unsafe { get_internal_gl().quad_gl.scissor(Some(q)) };
 }
 pub fn clip_off() {
-    unsafe { get_internal_gl().quad_gl.scissor(None) };
+    unsafe { get_internal_gl().quad_gl.scissor(touch::OUTER.get()) };
 }
 /// Draw what follows a little smaller and lower, for a window that is opening (`k` 0..1). Pair with `pop`.
 pub fn push_open(r: Rect, k: f32) {
@@ -200,8 +210,18 @@ pub struct Kit {
     /// the tooltip asked for this frame, and how long the same one has been wanted
     tip: RefCell<Option<(String, Rect)>>,
     tip_t: Cell<f32>,
+    /// it is on the screen
+    pub tip_up: Cell<bool>,
     /// no motion: things are where they end up (for the picture tests)
     pub still: bool,
+}
+impl Kit {
+    pub fn take_tip(&self) -> Option<(String, Rect)> {
+        self.tip.borrow_mut().take()
+    }
+    pub fn put_tip(&self, t: Option<(String, Rect)>) {
+        *self.tip.borrow_mut() = t;
+    }
 }
 fn key(x: f32, y: f32, s: &str) -> u64 {
     let mut h = 0xcbf29ce484222325u64 ^ ((x as i32 as u64) << 32) ^ y as i32 as u64;
@@ -213,7 +233,7 @@ fn key(x: f32, y: f32, s: &str) -> u64 {
 
 impl Ui {
     pub fn new(title: Font, body: Font, still: bool) -> Ui {
-        Ui { title, body, mouse: vec2(0.0, 0.0), pressed: false, hit_t: 0.0, maxy: Cell::new(0.0), clip: None, kit: Kit { still, ..Default::default() } }
+        Ui { title, body, mouse: vec2(0.0, 0.0), pressed: false, hit_t: 0.0, maxy: Cell::new(0.0), clip: None, finger: None, kit: Kit { still, ..Default::default() } }
     }
     fn toward(&self, k: u64, want: f32, speed: f32) -> f32 {
         let mut a = self.kit.anim.borrow_mut();
@@ -245,8 +265,12 @@ impl Ui {
     }
     /// Is the mouse on it, and was it just clicked? A click is used up.
     pub fn click(&mut self, r: Rect) -> (bool, bool) {
+        touch::hot(r);
         let hov = self.hover(r);
         let hit = hov && self.pressed;
+        if hit && touch::on() {
+            touch::buzz(6);
+        }
         if hit {
             self.pressed = false;
             self.hit_t = get_time();
@@ -281,6 +305,7 @@ impl Ui {
     }
     /// How many lines `wrap` will use.
     pub fn lines(&self, s: &str, w: f32, size: u16) -> usize {
+        let s = &*touch::words(s);
         let (mut n, mut line) = (1, String::new());
         for word in s.split(' ') {
             let trial = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
@@ -316,10 +341,14 @@ impl Ui {
         };
         let t = self.kit.tip_t.get() + get_frame_time();
         self.kit.tip_t.set(t);
-        let a = if self.kit.still { 1.0 } else { smooth((t - 0.18) / 0.12) };
+        // (a finger that only taps does not see it)
+        let wait = if touch::on() { 0.38 } else { 0.18 };
+        let a = if self.kit.still { 1.0 } else { smooth((t - wait) / 0.12) };
         if a <= 0.0 {
             return;
         }
+        self.kit.tip_up.set(true);
+        let s = touch::words(&s);
         let (sw, sh) = (screen_width(), screen_height());
         // no wider than the minimap when it belongs to that, so nothing beside it is covered
         let most = if r.h > 150.0 { r.w - 26.0 } else { 300.0 };
@@ -327,7 +356,9 @@ impl Ui {
         let n: usize = s.split('\n').map(|l| self.lines(l, w + 1.0, 14)).sum();
         let (bw, bh) = (w + 24.0, n as f32 * 17.5 + 17.0);
         let x = (r.x + r.w / 2.0 - bw / 2.0).clamp(6.0, sw - bw - 6.0);
-        let y = if r.y + r.h + bh + 12.0 < sh { r.y + r.h + 7.0 } else { r.y - bh - 7.0 };
+        // (a finger would hide what is under it)
+        let above = if touch::on() { r.y - bh > 6.0 } else { r.y + r.h + bh + 12.0 >= sh };
+        let y = if above { r.y - bh - 7.0 } else { r.y + r.h + 7.0 };
         let b = Rect::new(x, y, bw, bh);
         shadow(b, 7.0, 12.0, 0.5 * a);
         fill(b, 7.0, rgba(c(0x273341), a), rgba(c(0x1b2530), a));
@@ -341,7 +372,7 @@ impl Ui {
     pub fn button(&mut self, r: Rect, label: &str, enabled: bool, accent: Color) -> bool {
         let (hov, hit) = self.click(r);
         let k = self.glow(r, label, hov && enabled);
-        let down = hov && enabled && is_mouse_button_down(MouseButton::Left);
+        let down = hov && enabled && (touch::on() || is_mouse_button_down(MouseButton::Left));
         let plain = accent.a < 0.6;
         let col = if plain { c(0x8fa2b5) } else { rgba(accent, 1.0) };
         let r = if down { Rect::new(r.x, r.y + 1.0, r.w, r.h) } else { r };
@@ -361,6 +392,7 @@ impl Ui {
         hit && enabled
     }
     fn label(&self, r: Rect, label: &str, col: Color) {
+        let label = &*touch::words(label);
         let fs = self.fit(label, r.w - 12.0, if r.h < 28.0 { 15 } else { 16 }, 11);
         let s = ui9::clip(self, label, r.w - 6.0, fs);
         self.text(&s, r.x + (r.w - self.measure(&s, fs)) / 2.0, r.y + r.h / 2.0 + fs as f32 * 0.35, fs, col);
@@ -369,10 +401,11 @@ impl Ui {
     pub fn primary(&mut self, r: Rect, label: &str, accent: Color) -> bool {
         let (hov, hit) = self.click(r);
         let k = self.glow(r, label, hov);
-        let down = hov && is_mouse_button_down(MouseButton::Left);
+        let down = hov && (touch::on() || is_mouse_button_down(MouseButton::Left));
         halo(r, RAD_S + 2.0, 10.0 + 8.0 * k, rgba(accent, 0.16 + 0.2 * k));
         fill(r, RAD_S + 2.0, lighten(accent, if down { 0.0 } else { 0.2 + 0.15 * k }), darken(accent, if down { 0.2 } else { 0.1 }));
         draw_rectangle(r.x + 8.0, r.y + 1.0, r.w - 16.0, 1.0, rgba(WHITE, 0.5));
+        let label = &*touch::words(label);
         let fs = self.fit_title(label, r.w - 24.0, if r.h > 44.0 { 22 } else { 16 });
         self.title_c(label, r.x + r.w / 2.0, r.y + r.h / 2.0 + fs as f32 * 0.35, fs, ON_ACCENT);
         hit
@@ -420,7 +453,7 @@ impl Ui {
         card_a(r, None, k);
         let cy = r.y + r.h / 2.0;
         icon(ic, r.x + 20.0, cy, 16.0, if on { ACID } else { DIM });
-        let s = ui9::clip(self, label, r.w - 90.0, 15);
+        let s = ui9::clip(self, &touch::words(label), r.w - 90.0, 15);
         self.text(&s, r.x + 38.0, cy + 5.0, 15, if on { INK } else { MUTED });
         let p = self.toward(key(r.x, r.y, "sw"), on as u8 as f32, 16.0);
         let t = Rect::new(r.x + r.w - 46.0, cy - 9.0, 34.0, 18.0);
@@ -439,6 +472,11 @@ impl Ui {
         meter(t, v, ACID);
         draw_circle(t.x + t.w * v, cy, 8.0, INK);
         let grab = Rect::new(t.x - 10.0, r.y, t.w + 20.0, r.h);
+        if touch::on() {
+            // a tap on it, or a finger that slides along it
+            let at = if self.click(grab).1 { Some(self.mouse.x) } else { self.finger.filter(|f| f.2 && grab.contains(f.0)).map(|f| f.1.x) };
+            return at.map(|x| ((x - t.x) / t.w).clamp(0.0, 1.0));
+        }
         if self.hover(grab) && is_mouse_button_down(MouseButton::Left) {
             self.pressed = false;
             return Some(((self.mouse.x - t.x) / t.w).clamp(0.0, 1.0));

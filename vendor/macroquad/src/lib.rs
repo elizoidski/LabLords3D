@@ -474,7 +474,7 @@ impl Context {
     pub(crate) fn pixel_perfect_projection_matrix(&self) -> glam::Mat4 {
         let (width, height) = crate::window::screen_size();
 
-        let dpi = crate::window::screen_dpi_scale();
+        let dpi = crate::window::unit_scale();
 
         glam::Mat4::orthographic_rh_gl(0., width / dpi, height / dpi, 0., -1., 1.)
     }
