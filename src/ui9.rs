@@ -454,112 +454,12 @@ impl App {
             self.ui.wrap(&s, x + ox + 40.0, y + 22.0, w - 52.0, 14, rgba(INK, k));
         }
     }
-    // ---------- title screen with the city alive behind it ----------
-    /// Make the city behind the menu, all at once.
-    pub fn ensure_demo(&mut self) {
-        while self.demo_load() < 1.0 {}
-    }
-    /// Make it a little at a time, so the menu never freezes. Gives how far along it is, 0..1.
-    pub fn demo_load(&mut self) -> f32 {
-        if self.g.is_some() {
-            return 1.0;
-        }
-        let secs = std::env::var("LL_DEMO_SECS").ok().and_then(|s| s.parse::<i32>().ok()).unwrap_or(420);
-        let total = secs * 5;
-        let (mut g, mut i) = self.hud.demo.take().unwrap_or_else(|| {
-            let mut g = Game::new(Diff::Normal);
-            g.v9.demo = true;
-            // give the rivals a head start (and some money) so the city is busy
-            for f in 1..NG {
-                g.cash[f] += 6000.0;
-            }
-            (Box::new(g), 0)
-        });
-        let t0 = get_time();
-        while i < total && get_time() - t0 < 0.011 {
-            g.step(0.2);
-            if i % 250 == 0 {
-                for f in 1..NG {
-                    g.cash[f] += 1500.0;
-                }
-            }
-            i += 1;
-        }
-        if i < total {
-            self.hud.demo = Some((g, i));
-            return i as f32 / total as f32;
-        }
-        g.sounds.clear();
-        g.v8.cines.clear();
-        g.toasts.clear();
-        self.g = Some(*g);
-        self.demo_t = 0.0;
-        self.hud.fade = 1.0;
-        1.0
-    }
-    pub fn demo_tick(&mut self, dt: f32) {
-        self.ensure_demo();
-        self.demo_t += dt;
-        let g = self.g.as_mut().unwrap();
-        g.step(dt);
-        g.sounds.clear();
-        g.v8.cines.clear();
-        g.v9.talks.clear();
-        g.decision = None;
-        g.toasts.clear();
-        // one long slow flight past every rival base, in the order they lie around the city
-        let mut stops: Vec<(f32, f32)> = HOMES[1..NG].to_vec();
-        let ang = |p: &(f32, f32)| (p.1 - WH / 2.0).atan2(p.0 - WW / 2.0);
-        stops.sort_by(|a, b| ang(a).total_cmp(&ang(b)));
-        let n = stops.len();
-        let u = self.demo_t / 26.0;
-        let (k, f) = (u as usize, u.fract());
-        let p = [0, 1, 2, 3].map(|i| stops[(k + i) % n]);
-        let curve = |a: f32, b: f32, c: f32, d: f32| 0.5 * (2.0 * b + (c - a) * f + (2.0 * a - 5.0 * b + 4.0 * c - d) * f * f + (3.0 * b - a - 3.0 * c + d) * f * f * f);
-        self.cx = curve(p[0].0, p[1].0, p[2].0, p[3].0).clamp(600.0, WW - 600.0);
-        self.cy = curve(p[0].1, p[1].1, p[2].1, p[3].1).clamp(600.0, WH - 600.0);
-        self.z = 0.72 + 0.08 * (self.demo_t * 0.1).sin();
-        if self.demo_t > 300.0 {
-            // start a fresh city now and then
-            self.g = None;
-        }
-    }
+    // ---------- title screen: the neon city with its own sign (neon/) ----------
     pub fn draw_title(&mut self) {
+        theme::neon(true);
         let (sw, sh) = (screen_width(), screen_height());
-        theme::dim(0.3);
-        let (n, d) = (Color::new(0.01, 0.02, 0.03, 0.0), Color::new(0.01, 0.02, 0.03, 0.85));
-        theme::vfade(0.0, 0.0, sw, sh * 0.45, d, n);
-        theme::vfade(0.0, sh * 0.55, sw, sh * 0.45, n, d);
-        let t = self.t;
-        let s = "LAB LORDS";
-        let ty = sh * 0.33;
-        for k in 0..3 {
-            let o = 2.0 + k as f32 * 3.0;
-            self.ui.title_c(s, sw / 2.0 + o, ty + o, 104, Color::new(0.0, 0.0, 0.0, 0.28));
-        }
-        self.ui.title_c(s, sw / 2.0, ty, 104, ACID);
-        let hw = 300.0;
-        for (x, a, b) in [(sw / 2.0 - hw, 0.0, 0.7), (sw / 2.0, 0.7, 0.0)] {
-            theme::hfade(x, ty + 22.0, hw, 1.0, rgba(ACID, a), rgba(ACID, b));
-        }
-        self.ui.text_c("Cook. Expand. Take the whole city.", sw / 2.0, ty + 54.0, 22, INK);
-        // the six leaders, lined up
-        let n = LEADERS.len();
-        let gap = (sw * 0.7 / n as f32).min(150.0);
-        let base = sh * 0.86;
-        let sc = (sh / 900.0).clamp(0.7, 1.1);
-        for i in 0..n {
-            let x = sw / 2.0 + (i as f32 - (n as f32 - 1.0) / 2.0) * gap;
-            // each turns a little, and takes a turn raising their weapon
-            let up = ((t * 0.5 - i as f32 * 0.6).sin() * 3.0 - 2.0).clamp(0.0, 1.0);
-            faces::leader_at(i, x, base, 250.0 * sc, 1.0, std::f32::consts::FRAC_PI_2 + (t * 0.6 + i as f32).sin() * 0.45, 0.0, up, t + i as f32);
-            let nm = LEADERS[i].kind.trim_start_matches("The ");
-            let nw = self.ui.measure(nm, 15);
-            theme::plate(x - nw / 2.0 - 11.0, base + 9.0, nw + 22.0, 22.0, 0.85);
-            self.ui.text_c(nm, x, base + 25.0, 15, lighten(LEADERS[i].col, 0.2));
-        }
-        self.ui.title_c("PRESS ANY KEY", sw / 2.0, sh * 0.54, 20, rgba(WHITE, 0.55 + 0.45 * (t * 2.0).sin()));
-        self.ui.text_r(hud::VERSION, sw - 16.0, sh - 14.0, 14, MUTED);
+        self.foot(if hud::TOUCH { "TAP TO START" } else { "PRESS ANY KEY" }, None);
+        self.ui.text_r(hud::VERSION, sw - 16.0, sh - 14.0, 14, rgba(WHITE, 0.6));
     }
 
     // ---------- Empire > Goals ----------

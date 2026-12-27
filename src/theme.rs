@@ -24,8 +24,49 @@ pub const RAD_S: f32 = 6.0;
 /// Text on top of a filled accent.
 pub const ON_ACCENT: Color = c(0x0b1a08);
 
+// ---------- the neon look ----------
+// In front of the neon city (title, menu and loading screens) the same panels and buttons turn into purple glass with
+// tubes of light around them. Everything below asks `lit()`, so a window drawn there matches without knowing about it.
+thread_local! {
+    static NEON: Cell<bool> = const { Cell::new(false) };
+    static GLASS: RefCell<Vec<Rect>> = const { RefCell::new(vec![]) };
+}
+pub const PINK: Color = c(0xff3fb4);
+pub const CYAN: Color = c(0x35e8ff);
+const VIOLET: Color = c(0x2d2076);
+/// Use the neon look for what is drawn from now on, or not.
+pub fn neon(on: bool) {
+    NEON.set(on);
+    GLASS.with_borrow_mut(Vec::clear);
+}
+/// Is there a panel of this frame at this spot?
+pub fn on_glass(p: Vec2) -> bool {
+    GLASS.with_borrow(|g| g.iter().any(|r| r.contains(p)))
+}
+pub fn lit() -> bool {
+    NEON.get()
+}
+/// Quiet text is grey in the game and lilac in front of the neon city.
+pub fn tone(col: Color) -> Color {
+    if !lit() {
+        return col;
+    }
+    let is = |k: Color| (col.r, col.g, col.b) == (k.r, k.g, k.b);
+    if is(MUTED) { rgba(c(0xc3bbf2), col.a) } else if is(DIM) { rgba(c(0x9d94d6), col.a) } else { col }
+}
+/// The game's green marks things in the game; in the neon look tubes and headings are cyan.
+fn tube(col: Color) -> Color {
+    if lit() && (col.r, col.g, col.b) == (ACID.r, ACID.g, ACID.b) { rgba(CYAN, col.a) } else { col }
+}
+fn card_base() -> Color {
+    if lit() { rgba(VIOLET, 0.74) } else { CARD }
+}
+fn well_base() -> Color {
+    if lit() { c(0x0c0730) } else { WELL }
+}
+
 pub fn hair(a: f32) -> Color {
-    Color::new(0.82, 0.92, 1.0, a)
+    if lit() { Color::new(0.80, 0.72, 1.0, a * 1.7) } else { Color::new(0.82, 0.92, 1.0, a) }
 }
 pub fn mix(a: Color, b: Color, k: f32) -> Color {
     Color::new(a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k, a.a + (b.a - a.a) * k)
@@ -51,8 +92,11 @@ fn outline(r: Rect, rad: f32) -> [(f32, f32); PTS] {
     p
 }
 fn mesh(v: &[Vertex], i: &[u16]) {
+    mesh_of(None, v, i);
+}
+fn mesh_of(tex: Option<&Texture2D>, v: &[Vertex], i: &[u16]) {
     let gl = unsafe { get_internal_gl().quad_gl };
-    gl.texture(None);
+    gl.texture(tex);
     gl.draw_mode(DrawMode::Triangles);
     gl.geometry(v, i);
 }
@@ -70,6 +114,39 @@ pub fn fill(r: Rect, rad: f32, top: Color, bot: Color) {
         ix[i * 3 + 2] = ((i + 1) % PTS) as u16 + 1;
     }
     mesh(&v, &ix);
+}
+/// The blurred city seen through a rounded rectangle, tinted from `top` to `bot`. False when there is none.
+fn frost(r: Rect, rad: f32, top: Color, bot: Color) -> bool {
+    let Some(tex) = neon::frost() else { return false };
+    let (sw, sh) = (screen_width(), screen_height());
+    let p = outline(r, rad);
+    let at = |x: f32, y: f32| Vertex::new(x, y, 0.0, x / sw, 1.0 - y / sh, mix(top, bot, (y - r.y) / r.h));
+    let mut v = [at(r.x + r.w / 2.0, r.y + r.h / 2.0); PTS + 1];
+    let mut ix = [0u16; PTS * 3];
+    for (i, &(x, y)) in p.iter().enumerate() {
+        v[i + 1] = at(x, y);
+        ix[i * 3 + 1] = i as u16 + 1;
+        ix[i * 3 + 2] = ((i + 1) % PTS) as u16 + 1;
+    }
+    mesh_of(Some(&tex), &v, &ix);
+    true
+}
+/// A tube of light along the edge of `r`, pink at the top left and cyan at the bottom right, with its glow.
+fn rim(r: Rect, rad: f32, th: f32, a: f32) {
+    let (o, i, out, inn) = (outline(r, rad), outline(grow(r, -th), rad - th), outline(grow(r, 9.0), rad + 9.0), outline(grow(r, -th - 9.0), rad));
+    let col = |x: f32, y: f32| mix(PINK, CYAN, smooth(((x - r.x) / r.w + (y - r.y) / r.h) * 0.8 - 0.3));
+    for (from, to, k0, k1) in [(&o, &out, 0.34, 0.0), (&i, &inn, 0.2, 0.0), (&o, &i, 1.0, 1.0)] {
+        let mut v = [Vertex::new(0.0, 0.0, 0.0, 0.0, 0.0, PINK); PTS * 2];
+        let mut ix = [0u16; PTS * 6];
+        for q in 0..PTS {
+            let k = col(o[q].0, o[q].1);
+            v[q * 2] = Vertex::new(from[q].0, from[q].1, 0.0, 0.0, 0.0, rgba(k, k0 * a));
+            v[q * 2 + 1] = Vertex::new(to[q].0, to[q].1, 0.0, 0.0, 0.0, rgba(k, k1 * a));
+            let (p, n) = ((q * 2) as u16, (((q + 1) % PTS) * 2) as u16);
+            ix[q * 6..q * 6 + 6].copy_from_slice(&[p, p + 1, n, n, p + 1, n + 1]);
+        }
+        mesh(&v, &ix);
+    }
 }
 /// The strip between two outlines, `a` coloured `ca` and `b` coloured `cb`.
 fn strip(a: &[(f32, f32); PTS], b: &[(f32, f32); PTS], ca: Color, cb: Color) {
@@ -103,6 +180,14 @@ pub fn shadow(r: Rect, rad: f32, s: f32, a: f32) {
 }
 /// A window: shadow, glass gradient, hairline border and a lit top edge.
 pub fn panel(r: Rect) {
+    if lit() {
+        GLASS.with_borrow_mut(|g| g.push(r));
+        shadow(r, RAD, 26.0, 0.45);
+        let k = if frost(r, RAD, WHITE, WHITE) { [0.72, 0.86] } else { [0.96, 0.98] };
+        fill(r, RAD, rgba(c(0x2a1874), k[0]), rgba(c(0x0f0836), k[1]));
+        rim(r, RAD, 1.6, 1.0);
+        return;
+    }
     shadow(r, RAD, 22.0, 0.5);
     fill(r, RAD, rgba(PANEL_HI, 0.99), rgba(PANEL_LO, 0.99));
     edge(r, RAD, 1.0, hair(0.13));
@@ -110,6 +195,13 @@ pub fn panel(r: Rect) {
 }
 /// The same for small things floating over the map: lighter and see-through.
 pub fn glass(r: Rect, rad: f32, a: f32) {
+    if lit() {
+        shadow(r, rad, 14.0, 0.4 * a);
+        let k = if frost(r, rad, rgba(WHITE, a), rgba(WHITE, a)) { [0.6, 0.76] } else { [0.9, 0.94] };
+        fill(r, rad, rgba(c(0x2a1874), k[0] * a), rgba(c(0x0f0836), k[1] * a));
+        rim(r, rad, 1.6, a);
+        return;
+    }
     shadow(r, rad, 10.0, 0.32 * a);
     fill(r, rad, rgba(PANEL_HI, 0.9 * a), rgba(PANEL_LO, 0.9 * a));
     edge(r, rad, 1.0, hair(0.12 * a));
@@ -120,7 +212,7 @@ pub fn card(r: Rect, mark: Option<Color>) {
 }
 /// `lit` 0..1 brightens it for hover or selection.
 pub fn card_a(r: Rect, mark: Option<Color>, lit: f32) {
-    let k = CARD;
+    let k = card_base();
     fill(r, RAD_S, lighten(k, 0.03 + 0.07 * lit), darken(k, 0.12 * (1.0 - lit)));
     edge(r, RAD_S, 1.0, hair(0.06 + 0.1 * lit));
     if let Some(m) = mark {
@@ -129,23 +221,51 @@ pub fn card_a(r: Rect, mark: Option<Color>, lit: f32) {
 }
 /// A card tinted with a colour: picked, owned or urgent things.
 pub fn card_hot(r: Rect, col: Color) {
-    fill(r, RAD_S, mix(CARD, col, 0.2), mix(CARD, col, 0.1));
+    let k = card_base();
+    if lit() {
+        halo(r, RAD_S, 9.0, rgba(col, 0.3));
+        fill(r, RAD_S, mix(k, col, 0.34), mix(k, col, 0.14));
+        edge(r, RAD_S, 1.6, rgba(lighten(col, 0.15), 0.95));
+        return;
+    }
+    fill(r, RAD_S, mix(k, col, 0.2), mix(k, col, 0.1));
     edge(r, RAD_S, 1.0, rgba(col, 0.55));
 }
 /// A sunken field.
 pub fn well(r: Rect) {
-    fill(r, 4.0, WELL, lighten(WELL, 0.03));
+    fill(r, 4.0, well_base(), lighten(well_base(), 0.03));
     edge(r, 4.0, 1.0, hair(0.05));
 }
 /// A progress bar: `p` 0..1.
 pub fn meter(r: Rect, p: f32, col: Color) {
     let rad = r.h / 2.0;
-    fill(r, rad, WELL, WELL);
+    let col = tube(col);
+    fill(r, rad, well_base(), well_base());
     edge(r, rad, 1.0, hair(0.07));
     let p = p.clamp(0.0, 1.0);
     if p > 0.004 {
         fill(Rect::new(r.x, r.y, (r.w * p).max(r.h), r.h), rad, lighten(col, 0.22), darken(col, 0.12));
     }
+}
+/// A tube that fills with light, pink to cyan: how far the loading is.
+pub fn neon_bar(r: Rect, p: f32) {
+    let rad = r.h / 2.0;
+    fill(r, rad, rgba(well_base(), 0.9), rgba(well_base(), 0.9));
+    edge(r, rad, 1.0, hair(0.16));
+    let q = Rect::new(r.x, r.y, (r.w * p.clamp(0.0, 1.0)).max(r.h), r.h);
+    halo(q, rad, 9.0, rgba(mix(PINK, CYAN, p * 0.6), 0.4));
+    // (coloured along the whole tube, so the colours stay where they are while it fills)
+    let o = outline(q, rad);
+    let col = |x: f32| lighten(mix(PINK, CYAN, smooth((x - r.x) / r.w)), 0.12);
+    let mut v = [Vertex::new(q.x + q.w / 2.0, q.y + rad, 0.0, 0.0, 0.0, col(q.x + q.w / 2.0)); PTS + 1];
+    let mut ix = [0u16; PTS * 3];
+    for (i, &(x, y)) in o.iter().enumerate() {
+        v[i + 1] = Vertex::new(x, y, 0.0, 0.0, 0.0, col(x));
+        ix[i * 3 + 1] = i as u16 + 1;
+        ix[i * 3 + 2] = ((i + 1) % PTS) as u16 + 1;
+    }
+    mesh(&v, &ix);
+    draw_rectangle(q.x + rad, q.y + r.h * 0.22, (q.w - rad * 2.0).max(0.0), 1.2, rgba(WHITE, 0.55));
 }
 /// A dark plate behind text that floats over the world.
 pub fn plate(x: f32, y: f32, w: f32, h: f32, a: f32) {
@@ -153,7 +273,7 @@ pub fn plate(x: f32, y: f32, w: f32, h: f32, a: f32) {
 }
 /// Darken the whole screen.
 pub fn dim(a: f32) {
-    draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.012, 0.02, 0.03, a));
+    draw_rectangle(0.0, 0.0, screen_width(), screen_height(), if lit() { Color::new(0.035, 0.01, 0.11, a) } else { Color::new(0.012, 0.02, 0.03, a) });
 }
 /// A rectangle shaded from `a` on the left to `b` on the right.
 pub fn hfade(x: f32, y: f32, w: f32, h: f32, a: Color, b: Color) {
@@ -295,7 +415,7 @@ impl Ui {
     }
     /// A small heading with a hairline running to the right edge and an optional note. Gives the y below it.
     pub fn head(&self, s: &str, note: &str, x: f32, y: f32, w: f32) -> f32 {
-        let a = self.text(s, x, y + 13.0, 14, ACID) + 10.0;
+        let a = self.text(s, x, y + 13.0, 14, tube(ACID)) + 10.0;
         let b = if note.is_empty() { 0.0 } else { self.text(&ui9::clip(self, note, w - a - 4.0, 13), x + a, y + 13.0, 13, MUTED) + 10.0 };
         if a + b < w {
             draw_rectangle(x + a + b, y + 8.0, w - a - b, 1.0, hair(0.1));
@@ -330,7 +450,8 @@ impl Ui {
         let y = if r.y + r.h + bh + 12.0 < sh { r.y + r.h + 7.0 } else { r.y - bh - 7.0 };
         let b = Rect::new(x, y, bw, bh);
         shadow(b, 7.0, 12.0, 0.5 * a);
-        fill(b, 7.0, rgba(c(0x273341), a), rgba(c(0x1b2530), a));
+        let k = if lit() { [c(0x3b2b94), c(0x261a68)] } else { [c(0x273341), c(0x1b2530)] };
+        fill(b, 7.0, rgba(k[0], a), rgba(k[1], a));
         edge(b, 7.0, 1.0, hair(0.2 * a));
         let mut ty = y + 21.0;
         for (i, l) in s.split('\n').enumerate() {
@@ -343,10 +464,13 @@ impl Ui {
         let k = self.glow(r, label, hov && enabled);
         let down = hov && enabled && is_mouse_button_down(MouseButton::Left);
         let plain = accent.a < 0.6;
-        let col = if plain { c(0x8fa2b5) } else { rgba(accent, 1.0) };
+        let col = if !plain { rgba(tube(accent), 1.0) } else if !lit() { c(0x8fa2b5) } else if accent.r > accent.g { rgba(accent, 1.0) } else { c(0xa99cf0) };
         let r = if down { Rect::new(r.x, r.y + 1.0, r.w, r.h) } else { r };
         if enabled {
-            let base = c(0x24303c);
+            let base = if lit() { rgba(c(0x3a2b92), 0.86) } else { c(0x24303c) };
+            if lit() {
+                halo(r, RAD_S, 9.0 + 3.0 * k, rgba(col, 0.08 + 0.3 * k));
+            }
             let tint = if plain { 0.02 } else { 0.1 };
             fill(r, RAD_S, mix(lighten(base, 0.07), col, tint + 0.2 * k), mix(darken(base, 0.16), col, tint + 0.12 * k));
             edge(r, RAD_S, 1.0, rgba(col, if plain { 0.28 } else { 0.42 } + 0.5 * k));
@@ -354,7 +478,8 @@ impl Ui {
                 draw_rectangle(r.x + RAD_S, r.y + 1.0, r.w - RAD_S * 2.0, 1.0, hair(0.1 + 0.1 * k));
             }
         } else {
-            fill(r, RAD_S, c(0x151c24), c(0x131920));
+            let k = if lit() { [rgba(c(0x1d1552), 0.8), rgba(c(0x171042), 0.8)] } else { [c(0x151c24), c(0x131920)] };
+            fill(r, RAD_S, k[0], k[1]);
             edge(r, RAD_S, 1.0, hair(0.055));
         }
         self.label(r, label, if enabled { INK } else { DIM });
@@ -370,7 +495,8 @@ impl Ui {
         let (hov, hit) = self.click(r);
         let k = self.glow(r, label, hov);
         let down = hov && is_mouse_button_down(MouseButton::Left);
-        halo(r, RAD_S + 2.0, 10.0 + 8.0 * k, rgba(accent, 0.16 + 0.2 * k));
+        let glow = if lit() { 0.2 } else { 0.0 };
+        halo(r, RAD_S + 2.0, 10.0 + 8.0 * k + glow * 20.0, rgba(accent, 0.16 + 0.2 * k + glow));
         fill(r, RAD_S + 2.0, lighten(accent, if down { 0.0 } else { 0.2 + 0.15 * k }), darken(accent, if down { 0.2 } else { 0.1 }));
         draw_rectangle(r.x + 8.0, r.y + 1.0, r.w - 16.0, 1.0, rgba(WHITE, 0.5));
         let fs = self.fit_title(label, r.w - 24.0, if r.h > 44.0 { 22 } else { 16 });
@@ -381,7 +507,8 @@ impl Ui {
     pub fn icon_button(&mut self, r: Rect, ic: Ic, on: bool, col: Color, tip: &str) -> bool {
         let (hov, hit) = self.click(r);
         let k = self.glow(r, "ic", hov);
-        fill(r, RAD_S, rgba(mix(c(0x24303c), col, 0.1 * k + if on { 0.16 } else { 0.0 }), 0.55 + 0.45 * k.max(on as u8 as f32)), rgba(mix(c(0x1a232d), col, 0.1 * k + if on { 0.1 } else { 0.0 }), 0.55 + 0.45 * k.max(on as u8 as f32)));
+        let base = if lit() { [c(0x3a2b92), c(0x261a68)] } else { [c(0x24303c), c(0x1a232d)] };
+        fill(r, RAD_S, rgba(mix(base[0], col, 0.1 * k + if on { 0.16 } else { 0.0 }), 0.55 + 0.45 * k.max(on as u8 as f32)), rgba(mix(base[1], col, 0.1 * k + if on { 0.1 } else { 0.0 }), 0.55 + 0.45 * k.max(on as u8 as f32)));
         edge(r, RAD_S, 1.0, if on { rgba(col, 0.75) } else { hair(0.1 + 0.2 * k) });
         icon(ic, r.x + r.w / 2.0, r.y + r.h / 2.0, r.h * 0.56, if on { col } else { mix(MUTED, INK, 0.35 + 0.65 * k) });
         self.tip(r, tip);
@@ -391,11 +518,12 @@ impl Ui {
     pub fn choice(&mut self, r: Rect, label: &str, on: bool, accent: Color) -> bool {
         let (hov, hit) = self.click(r);
         let k = self.glow(r, label, hov);
+        let (accent, base) = (tube(accent), card_base());
         if on {
-            fill(r, RAD_S, mix(CARD, accent, 0.3), mix(CARD, accent, 0.16));
+            fill(r, RAD_S, mix(base, accent, 0.3), mix(base, accent, 0.16));
             edge(r, RAD_S, 1.0, rgba(accent, 0.8));
         } else {
-            fill(r, RAD_S, lighten(CARD, 0.02 + 0.08 * k), darken(CARD, 0.1));
+            fill(r, RAD_S, lighten(base, 0.02 + 0.08 * k), darken(base, 0.1));
             edge(r, RAD_S, 1.0, hair(0.07 + 0.14 * k));
         }
         self.label(r, label, if on { lighten(accent, 0.35) } else { mix(MUTED, INK, 0.5 + 0.5 * k) });
@@ -419,12 +547,12 @@ impl Ui {
         let k = self.glow(r, label, hov);
         card_a(r, None, k);
         let cy = r.y + r.h / 2.0;
-        icon(ic, r.x + 20.0, cy, 16.0, if on { ACID } else { DIM });
+        icon(ic, r.x + 20.0, cy, 16.0, if on { tube(ACID) } else { tone(DIM) });
         let s = ui9::clip(self, label, r.w - 90.0, 15);
         self.text(&s, r.x + 38.0, cy + 5.0, 15, if on { INK } else { MUTED });
         let p = self.toward(key(r.x, r.y, "sw"), on as u8 as f32, 16.0);
         let t = Rect::new(r.x + r.w - 46.0, cy - 9.0, 34.0, 18.0);
-        fill(t, 9.0, mix(WELL, ACID, 0.75 * p), mix(WELL, ACID, 0.6 * p));
+        fill(t, 9.0, mix(well_base(), ACID, 0.75 * p), mix(well_base(), ACID, 0.6 * p));
         edge(t, 9.0, 1.0, hair(0.14));
         draw_circle(t.x + 9.0 + 16.0 * p, cy, 6.5, mix(MUTED, WHITE, p));
         hit
@@ -433,7 +561,7 @@ impl Ui {
     pub fn slider(&mut self, r: Rect, ic: Ic, label: &str, v: f32) -> Option<f32> {
         card(r, None);
         let cy = r.y + r.h / 2.0;
-        icon(ic, r.x + 20.0, cy, 16.0, if v > 0.0 { ACID } else { DIM });
+        icon(ic, r.x + 20.0, cy, 16.0, if v > 0.0 { tube(ACID) } else { tone(DIM) });
         self.text(label, r.x + 38.0, cy + 5.0, 15, INK);
         let t = Rect::new(r.x + r.w * 0.5, cy - 3.0, r.w * 0.5 - 20.0, 6.0);
         meter(t, v, ACID);
@@ -459,7 +587,8 @@ impl Ui {
     pub fn cap(&self, s: &str, x: f32, cy: f32) -> f32 {
         let w = (self.measure(s, 13) + 12.0).max(22.0);
         let r = Rect::new(x, cy - 10.0, w, 20.0);
-        fill(r, 5.0, c(0x33414f), c(0x222d38));
+        let k = if lit() { [c(0x4a3aa8), c(0x2f2278)] } else { [c(0x33414f), c(0x222d38)] };
+        fill(r, 5.0, k[0], k[1]);
         edge(r, 5.0, 1.0, hair(0.16));
         self.text_c(s, x + w / 2.0, cy + 4.5, 13, INK);
         w
@@ -467,7 +596,7 @@ impl Ui {
     /// The frame of a window with its name, and a cross to close it. True when closed.
     pub fn window(&mut self, r: Rect, ic: Ic, name: &str) -> bool {
         panel(r);
-        icon(ic, r.x + 28.0, r.y + 27.0, 20.0, ACID);
+        icon(ic, r.x + 28.0, r.y + 27.0, 20.0, tube(ACID));
         self.title(name, r.x + 48.0, r.y + 34.0, 20, INK);
         draw_rectangle(r.x + 16.0, r.y + 52.0, r.w - 32.0, 1.0, hair(0.1));
         self.icon_button(Rect::new(r.x + r.w - 42.0, r.y + 12.0, 30.0, 30.0), Ic::Cross, false, BAD, "Close (Esc)")

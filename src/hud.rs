@@ -1,11 +1,16 @@
 //! What frames the game: the top bar, build panel, minimap and full map, area titles, messages, the pause card,
 //! the keyboard page, the menu and the end screen. The shapes and widgets come from theme.rs.
 use super::*;
+use crate::neon;
 use crate::theme::*;
-use crate::theme::{BLUE, DIM, GOLD, MUTED};
+use crate::theme::{BLUE, CYAN, DIM, GOLD, MUTED, PINK};
 use std::sync::mpsc::{channel, Receiver};
 
 /// Shown on the title screen and the menu.
+/// How long the loading screen stays when a game starts, in seconds.
+pub const CURTAIN: f32 = 1.5;
+/// Played with fingers instead of a mouse?
+pub const TOUCH: bool = false;
 pub const VERSION: &str = "v3.1 - Everybody Moves";
 /// Pixels along one side of the painted map.
 const MAP_PX: usize = 640;
@@ -31,7 +36,8 @@ pub struct Hud {
     /// black over everything, 1 to 0, after a change of scene
     pub fade: f32,
     /// the city behind the menu while it is being made: the game and the steps done
-    pub demo: Option<(Box<Game>, i32)>,
+    /// seconds the neon city still hides a game that is starting
+    pub curtain: f32,
     pub diff: usize,
     pub fs: bool,
     /// music and effects volume
@@ -49,7 +55,7 @@ pub struct Hud {
 }
 impl Hud {
     pub fn new() -> Hud {
-        Hud { map: false, map_z: 1.0, map_at: (WW / 2.0, WH / 2.0), tex: None, tex_for: usize::MAX, job: None, holds: vec![], holds_t: -9.0, area: usize::MAX, area_t: 0.0, seen: vec![-999.0; areas::AREAS.len()], banner: None, fade: 1.0, demo: None, diff: 1, fs: false, vol: [1.0, 1.0], quit: false, saved: None, slots: None, auto_t: 0.0, auto_job: None, display: None, told: Default::default() }
+        Hud { map: false, map_z: 1.0, map_at: (WW / 2.0, WH / 2.0), tex: None, tex_for: usize::MAX, job: None, holds: vec![], holds_t: -9.0, area: usize::MAX, area_t: 0.0, seen: vec![-999.0; areas::AREAS.len()], banner: None, fade: 1.0, curtain: 0.0, diff: 1, fs: false, vol: [1.0, 1.0], quit: false, saved: None, slots: None, auto_t: 0.0, auto_job: None, display: None, told: Default::default() }
     }
     /// A new game: forget what was announced.
     pub fn fresh(&mut self) {
@@ -240,6 +246,7 @@ impl App {
     }
 
     pub(crate) fn draw_hud(&mut self) {
+        theme::neon(false);
         let dt = get_frame_time().min(0.05);
         self.hud_tick(dt);
         // a cinematic has the screen to itself
@@ -1091,22 +1098,31 @@ impl App {
     // ---------- the menu ----------
     pub fn draw_menu(&mut self) {
         let (sw, sh) = (screen_width(), screen_height());
-        // the live city is drawn behind by the caller
-        dim(0.42);
-        vfade(0.0, 0.0, sw, sh * 0.35, Color::new(0.01, 0.02, 0.03, 0.75), Color::new(0.01, 0.02, 0.03, 0.0));
-        vfade(0.0, sh * 0.6, sw, sh * 0.4, Color::new(0.01, 0.02, 0.03, 0.0), Color::new(0.01, 0.02, 0.03, 0.85));
+        // the neon city is drawn behind by the caller; it steps back a little as the panels come up
+        crate::theme::neon(true);
+        let k = self.ui.glide("menu", 1.0, 7.0);
+        dim(0.22 * k);
+        let n = Color::new(0.035, 0.01, 0.11, 0.0);
+        vfade(0.0, 0.0, sw, sh * 0.3, rgba(n, 0.6 * k), n);
+        vfade(0.0, sh * 0.7, sw, sh * 0.3, n, rgba(n, 0.6 * k));
+        push_open(Rect::new(0.0, 0.0, sw, sh), k);
+        self.menu_panels();
+        pop();
+    }
+    fn menu_panels(&mut self) {
+        let (sw, sh) = (screen_width(), screen_height());
         let w = 1240.0f32.min(sw - 48.0);
         let h = 668.0f32.min(sh - 44.0);
         let (x, y) = (((sw - w) / 2.0).round(), ((sh - h) / 2.0 - 4.0).round());
         // ---- your leader, large ----
         let lw = (w * 0.285).min(340.0);
         let l = ldr();
-        let ph = (lw * 1.25).min(h - 196.0);
+        let ph = ((lw - 20.0) * 1.25).min(h - 196.0);
         let pw = ph / 1.25;
         let left = Rect::new(x, y, lw, h);
         panel(left);
-        portraits::portrait(Face::Leader(leader()), x + (lw - pw) / 2.0, y + 14.0, pw - 1.0, self.t, false, 1.0);
-        let ty = y + 14.0 + ph;
+        portraits::portrait(Face::Leader(leader()), x + (lw - pw) / 2.0, y + 10.0, pw, self.t, false, 1.0);
+        let ty = y + 10.0 + ph;
         let name = l.u.name.to_uppercase();
         let ns = self.ui.fit_title(&name, lw - 32.0, 20);
         self.ui.title(&name, x + 18.0, ty + 32.0, ns, l.col);
@@ -1116,9 +1132,7 @@ impl App {
         // ---- the name of the game ----
         let rx = x + lw + 20.0;
         let rw = w - lw - 20.0;
-        let ls = self.ui.fit_title("LAB LORDS", rw * 0.6, 64);
-        self.ui.title("LAB LORDS", rx + 3.0, y + 55.0, ls, Color::new(0.0, 0.0, 0.0, 0.5));
-        let tw = self.ui.title("LAB LORDS", rx, y + 52.0, ls, ACID);
+        let tw = neon::logo(rx + 4.0, y + 55.0, neon::logo_fit(rw * 0.6, 50.0));
         self.ui.text("Cook. Expand. Take their turf.", rx + tw + 22.0, y + 32.0, 19, INK);
         self.ui.text(VERSION, rx + tw + 22.0, y + 53.0, 14, MUTED);
         // ---- the choices ----
@@ -1154,7 +1168,8 @@ impl App {
         // city / biome
         cy = self.ui.head("YOUR WORLD", "", ix, cy, iw);
         let cw = (iw - 30.0) / 4.0;
-        const LOOK: [[u32; 4]; 4] = [[0x5aa9d6, 0x3f7f45, 0x2f6a3a, 0x2f6f96], [0xf0b46a, 0xc98a4a, 0xa8683a, 0xd9a25e], [0xb9d4ee, 0xe8f0f7, 0xbccbd8, 0x86b4d6], [0x6cc7b0, 0x2f8a4a, 0x1d6438, 0x2b7f7a]];
+        // (sky, horizon, sun, houses: the light the neon city gets there)
+        const LOOK: [[u32; 4]; 4] = [[0x3a18b0, 0xff7a3a, 0xff3fa0, 0x2a1470], [0x8a1450, 0xffa030, 0xff4a2a, 0x4a1238], [0x0c1a78, 0x2a9ae8, 0xe8f6ff, 0x101850], [0x084a60, 0x5ce08a, 0xfff6a8, 0x083040]];
         let bh = if tall { 62.0 } else { 54.0 };
         for (i, b) in BIOMES.iter().enumerate() {
             let q = Rect::new(ix + i as f32 * (cw + 10.0), cy, cw, bh);
@@ -1164,21 +1179,26 @@ impl App {
             // a tiny view of the place
             let v = Rect::new(q.x + 6.0, q.y + 6.0, bh * 1.05, bh - 12.0);
             let p = LOOK[i].map(c);
-            fill(v, 5.0, p[0], lighten(p[0], 0.3));
+            fill(v, 5.0, p[0], p[1]);
             clip_on(v);
-            draw_circle(v.x + v.w * 0.72, v.y + v.h * 0.3, 5.0, c(0xfff2c0));
-            draw_triangle(vec2(v.x - 6.0, v.y + v.h), vec2(v.x + v.w * 0.34, v.y + v.h * 0.32), vec2(v.x + v.w * 0.8, v.y + v.h), p[1]);
-            draw_triangle(vec2(v.x + v.w * 0.35, v.y + v.h), vec2(v.x + v.w * 0.78, v.y + v.h * 0.5), vec2(v.x + v.w + 12.0, v.y + v.h), p[2]);
-            draw_rectangle(v.x, v.y + v.h * 0.82, v.w, v.h * 0.2, p[3]);
+            draw_circle(v.x + v.w * 0.6, v.y + v.h * 0.46, v.h * 0.27, p[2]);
+            for (k, (bx, bw, top)) in [(0.0, 0.2, 0.42), (0.2, 0.17, 0.66), (0.37, 0.2, 0.52), (0.57, 0.22, 0.74), (0.79, 0.21, 0.36)].into_iter().enumerate() {
+                let b = Rect::new(v.x + v.w * bx, v.y + v.h * top, v.w * bw, v.h * (1.0 - top));
+                draw_rectangle(b.x, b.y, b.w, b.h, p[3]);
+                draw_rectangle(b.x, b.y, b.w, 1.5, if k % 2 == 0 { PINK } else { CYAN });
+                for q in 0..6 {
+                    let (wx, wy) = (b.x + b.w * if q % 2 == 0 { 0.24 } else { 0.62 }, b.y + 5.0 + (q / 2) as f32 * 6.0);
+                    if hsh(q, k as i32, 9) > 0.35 {
+                        draw_rectangle(wx, wy, 2.4, 3.0, c(0xffd070));
+                    }
+                }
+            }
             clip_off();
             edge(v, 5.0, 1.0, rgba(BLACK, 0.4));
             let fs = self.ui.fit(b.name, q.x + q.w - v.x - v.w - 16.0, 17, 12);
             self.ui.text(b.name, v.x + v.w + 10.0, q.y + bh / 2.0 + 6.0, fs, if on { lighten(ACID, 0.3) } else { INK });
             if hit && !on {
                 set_biome(i);
-                // rebuild the city behind the menu in the new look
-                self.g = None;
-                self.hud.demo = None;
                 self.play(Sfx::Click);
             }
         }
@@ -1232,6 +1252,7 @@ impl App {
         // go
         let by = (r.y + r.h - 50.0 - 34.0).max(cy);
         let slots = self.hud.slots.get_or_insert_with(save::peek_all).clone();
+        crate::neon::tell(&l.u.name.to_uppercase(), slots.iter().find_map(|s| s.1.as_ref().ok()).map(|m| m.cash));
         let good: Vec<(save::Slot, save::Meta)> = slots.iter().filter_map(|(k, m)| Some((*k, m.clone().ok()?))).collect();
         let gw = iw - 316.0;
         let mut note = None;
@@ -1289,27 +1310,28 @@ impl App {
             self.start_game([Diff::Easy, Diff::Normal, Diff::Hard][self.hud.diff.min(2)]);
         }
     }
-    /// Behind the menu while its city is being made, `p` 0..1.
-    pub fn draw_waking(&mut self, p: f32) {
-        let (sw, sh) = (screen_width(), screen_height());
-        let sky = [0x16324a, 0x4a2f1c, 0x3a4c60, 0x123c2c][biome()];
-        vfade(0.0, 0.0, sw, sh, darken(c(sky), 0.55), c(sky));
-        // a skyline
-        for k in 0..2 {
-            let mut x = -20.0;
-            let mut i = 0;
-            while x < sw {
-                let (bw, bh) = (34.0 + 50.0 * hsh(i, k, 71), sh * (0.12 + 0.3 * hsh(i, k, 72)) * (1.3 - 0.4 * k as f32));
-                draw_rectangle(x, sh - bh, bw, bh, darken(c(sky), 0.35 + 0.3 * k as f32));
-                x += bw + 4.0;
-                i += 1;
-            }
+    /// The neon city over the whole window, or a plain skyline on a computer that cannot draw it.
+    pub fn draw_city(&mut self, dt: f32) {
+        city_or_skyline(dt, 1.0);
+    }
+    /// The strip at the foot of the city: what to press, or what is being made ready and how far that is.
+    pub fn foot(&self, label: &str, p: Option<f32>) {
+        foot(&self.ui.title, &self.ui.body, label, p, self.t);
+    }
+    /// The loading screen while a game starts, `p` 0..1.
+    pub fn draw_waking(&mut self, dt: f32, p: f32) {
+        crate::theme::neon(true);
+        // (at the end the city melts away and the game is there)
+        let a = ((1.0 - p) / 0.25).min(1.0);
+        city_or_skyline(dt, a);
+        if a >= 1.0 {
+            self.foot(&BIOMES[biome()].name.to_uppercase(), Some(p / 0.75));
         }
-        draw_rectangle(0.0, sh - 3.0, sw * p, 3.0, ACID);
     }
 
     // ---------- the end ----------
     pub fn draw_end(&mut self) {
+        crate::theme::neon(false);
         let (sw, sh) = (screen_width(), screen_height());
         let k = self.ui.glide("end", 1.0, 5.0);
         dim(0.68 * k);
@@ -1368,6 +1390,101 @@ impl App {
         fill(Rect::new(x + 6.0, y + 8.0, 3.0, 18.0), 1.5, col, col);
         self.ui.title(&who, x + 18.0, y + 22.5, 15, col);
         self.ui.text(say, x + 18.0 + nw, y + 23.0, 17, INK);
+    }
+}
+
+fn city_or_skyline(dt: f32, a: f32) {
+    if crate::neon::draw(dt, a) || a < 1.0 {
+        return;
+    }
+    let (sw, sh) = (screen_width(), screen_height());
+    let sky = [[0x140a4a, 0xb01ca0], [0x2a0a3a, 0xff4a1c], [0x040828, 0x2a2ab8], [0x04102c, 0x0ea07c]][biome()];
+    vfade(0.0, 0.0, sw, sh, c(sky[0]), c(sky[1]));
+    for k in 0..2 {
+        let (mut x, mut i) = (-20.0, 0);
+        while x < sw {
+            let (bw, bh) = (34.0 + 50.0 * hsh(i, k, 71), sh * (0.12 + 0.3 * hsh(i, k, 72)) * (1.3 - 0.4 * k as f32));
+            draw_rectangle(x, sh - bh, bw, bh, darken(c(sky[0]), 0.35 + 0.3 * k as f32));
+            draw_rectangle(x, sh - bh, bw, 2.0, if (i + k) % 2 == 0 { PINK } else { CYAN });
+            x += bw + 4.0;
+            i += 1;
+        }
+    }
+}
+fn foot(title: &Font, body: &Font, label: &str, p: Option<f32>, t: f32) {
+    let (sw, sh) = (screen_width(), screen_height());
+    let (w, h) = (if p.is_some() { 420.0 } else { 300.0 }, 46.0);
+    let r = Rect::new(((sw - w) / 2.0).round(), (sh - h - 14.0).round(), w, h);
+    let beat = 0.5 + 0.5 * (t * 2.6).sin();
+    halo(r, h / 2.0, 20.0, rgba(PINK, if p.is_some() { 0.18 } else { 0.12 + 0.2 * beat }));
+    glass(r, h / 2.0, 1.0);
+    let line = |font: &Font, s: &str, size: u16, y: f32, col: Color| {
+        let tw = measure_text(s, Some(font), size, 1.0).width;
+        draw_text_ex(s, (r.x + (w - tw) / 2.0).round(), y.round(), TextParams { font: Some(font), font_size: size, color: col, ..Default::default() });
+    };
+    match p {
+        Some(p) => {
+            line(body, label, 16, r.y + 20.0, INK);
+            neon_bar(Rect::new(r.x + 26.0, r.y + 28.0, w - 52.0, 7.0), p);
+        }
+        None => line(title, label, 20, r.y + 30.0, mix(c(0xb9f5ff), WHITE, beat)),
+    }
+}
+
+// ---------- the start of the program ----------
+/// What the loading screen says while each part of the sound is worked out. Not all of it is true.
+const DOING: [&str; 10] = ["Tuning the slap bass...", "Feeding Beaker the cat...", "Polishing the crown...", "Teaching Skeeter to whistle...", "Warming up the saxophone...", "Bribing the traffic lights...", "Plugging in the Ferris wheel...", "Hiding the good beakers...", "Asking the raccoon to give the sandwich back...", "Mixing the soundtrack..."];
+/// The loading screen before there is a menu: `p` 0..1 of the way.
+pub fn draw_loading(title: &Font, body: &Font, p: f32, dt: f32) {
+    crate::theme::neon(true);
+    clear_background(BLACK);
+    city_or_skyline(dt, 1.0);
+    // (in a browser the page has filled the first half of the bar)
+    let q = if WEB { 0.5 + p * 0.5 } else { p };
+    foot(title, body, DOING[((p * DOING.len() as f32) as usize).min(DOING.len() - 1)], Some(q), get_time() as f32);
+    #[cfg(target_arch = "wasm32")]
+    if p > 0.0 {
+        web::shown();
+    }
+}
+
+/// LL_CITY: pictures of the neon city in every world (LL_CITY is the second it is at), and of all that is shown in front of it.
+pub async fn city_shots(app: &mut App, shot: &str) {
+    crate::neon::shots(shot).await;
+    for b in 0..4 {
+        set_biome(b);
+        let all = ["title", "menu", "hover", "help", "display", "waking"];
+        for nm in if b == 0 { &all[..] } else { &all[1..2] } {
+            app.ui.mouse = vec2(-50.0, -50.0);
+            for k in 0..3 {
+                clear_background(BLACK);
+                if *nm == "waking" {
+                    app.draw_waking(1.0, 0.6);
+                } else {
+                    app.draw_city(1.0);
+                }
+                app.help = *nm == "help";
+                match *nm {
+                    "title" => app.draw_title(),
+                    "display" => {
+                        app.open_display();
+                        app.draw_display();
+                    }
+                    "waking" => {}
+                    _ => {
+                        if *nm == "hover" {
+                            app.ui.mouse = vec2(screen_width() * 0.62, screen_height() * 0.52);
+                        }
+                        app.draw_menu();
+                    }
+                }
+                if k == 2 {
+                    get_screen_data().export_png(&format!("{shot}_{nm}{b}.png"));
+                }
+                next_frame().await;
+            }
+            (app.hud.display, app.help) = (None, false);
+        }
     }
 }
 
@@ -1461,17 +1578,17 @@ pub async fn shots(app: &mut App, shot: &str) {
     app.panel = None;
     for nm in ["waking", "end", "menu"] {
         clear_background(BLACK);
-        app.draw_world();
         match nm {
-            "waking" => {
-                app.draw_waking(0.6);
-                app.draw_menu();
-            }
+            "waking" => app.draw_waking(1.0, 0.6),
             "end" => {
+                app.draw_world();
                 app.draw_hud();
                 app.draw_end();
             }
-            _ => app.draw_menu(),
+            _ => {
+                app.draw_city(1.0);
+                app.draw_menu();
+            }
         }
         get_screen_data().export_png(&format!("{shot}_ui_{nm}.png"));
     }
@@ -1489,11 +1606,12 @@ pub async fn shots(app: &mut App, shot: &str) {
         }
         eprintln!("interface time, {nm}: {ms:.2} ms");
     }
-    // the real frame loop: the city being made behind the menu, the menu, a new game, a panel opening
+    neon::sleep();
+    // the real frame loop: the menu, the loading screen of a new game, the game, a panel opening, back to the menu
     app.ui.kit.still = false;
     app.to_menu();
     app.title = false;
-    for (nm, secs) in [("live_waking", 0.6), ("live_menu", 9.0), ("live_start", 0.5), ("live_game", 3.0), ("live_panel", 1.0), ("live_quit", 0.5)] {
+    for (nm, secs) in [("live_menu", 3.0), ("live_start", 0.5), ("live_game", 4.0), ("live_panel", 1.0), ("live_quit", 0.5)] {
         match nm {
             "live_start" => app.start_game(Diff::Normal),
             "live_game" => app.tut = None,

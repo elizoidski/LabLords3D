@@ -29,6 +29,7 @@ mod land;
 mod low;
 mod life;
 mod nav;
+mod neon;
 mod portraits;
 mod post;
 #[cfg(windows)]
@@ -135,7 +136,7 @@ impl Ui {
         if y > self.maxy.get() {
             self.maxy.set(y);
         }
-        draw_text_ex(s, x.round(), y.round(), TextParams { font: Some(&self.body), font_size: size, color: col, ..Default::default() }).width
+        draw_text_ex(s, x.round(), y.round(), TextParams { font: Some(&self.body), font_size: size, color: theme::tone(col), ..Default::default() }).width
     }
     fn title(&self, s: &str, x: f32, y: f32, size: u16, col: Color) -> f32 {
         draw_text_ex(s, x.round(), y.round(), TextParams { font: Some(&self.title), font_size: size, color: col, ..Default::default() }).width
@@ -251,7 +252,6 @@ struct App {
     /// control tips in the top left: (text, age), and which ones already showed
     tips: Vec<(String, f32)>,
     tips_seen: Vec<&'static str>,
-    demo_t: f32,
     /// the title screen is up (before the menu)
     title: bool,
     sfx: Vec<Sound>,
@@ -393,7 +393,8 @@ impl App {
         self.autosave_done(true);
         self.hud.saved = None;
         self.hud.auto_t = 0.0;
-        self.hud.demo = None;
+        // (the neon city stays up for a moment while the streets behind it are laid)
+        self.hud.curtain = hud::CURTAIN;
         self.ui.snap("end", 0.0);
         self.help = false;
         self.sel.clear();
@@ -1662,6 +1663,7 @@ impl App {
         {
             web::playing(self.state == State::Play && self.g.as_ref().is_some_and(|g| g.over == 0 && self.hud.saved != Some(g.t)));
         }
+        theme::neon(self.state == State::Menu);
         self.ui.mouse = mouse_position().into();
         self.ui.pressed = is_mouse_button_pressed(MouseButton::Left);
         if is_key_pressed(KeyCode::F11) || (is_key_pressed(KeyCode::Enter) && is_key_down(KeyCode::LeftAlt)) {
@@ -1670,10 +1672,11 @@ impl App {
         self.display_tick();
         // the display settings: everything else waits, and gets no clicks or keys
         if self.hud.display.is_some() {
-            if self.g.is_some() && (self.state != State::Menu || self.demo_load() >= 1.0) {
-                self.draw_world();
+            clear_background(BLACK);
+            if self.state == State::Menu {
+                self.draw_city(dt);
             } else {
-                clear_background(BLACK);
+                self.draw_world();
             }
             self.draw_display();
             self.update_audio(dt);
@@ -1684,26 +1687,39 @@ impl App {
         }
         match self.state {
             State::Menu => {
-                // v9: the city plays behind the title and the menu, once it has been made
-                let ready = self.demo_load();
+                // the neon city lives behind the title and the menu (neon/)
                 clear_background(BLACK);
-                if ready >= 1.0 {
-                    self.demo_tick(dt);
-                }
-                // (now and then the city behind the menu is made anew)
-                if self.g.is_some() && ready >= 1.0 {
-                    self.draw_world();
-                } else {
-                    self.draw_waking(ready);
-                }
+                self.draw_city(dt);
                 if self.title {
                     self.draw_title();
-                    if get_last_key_pressed().is_some() || is_mouse_button_pressed(MouseButton::Left) {
+                    if get_last_key_pressed().is_some() || self.ui.pressed {
                         self.title = false;
+                        self.ui.pressed = false;
+                        self.ui.snap("menu", 0.0);
+                        for k in [0.2, 0.5, 0.8] {
+                            neon::firework(vec2(screen_width() * k, screen_height() * 0.16));
+                        }
                         self.play(Sfx::Click);
                     }
                 } else {
                     self.draw_menu();
+                    if self.ui.pressed && self.state == State::Menu && !theme::on_glass(self.ui.mouse) {
+                        // (a click beside the panels)
+                        neon::firework(self.ui.mouse);
+                    }
+                }
+            }
+            // a game that has just been started: the world is made ready behind the loading screen, and waits
+            _ if self.hud.curtain > 0.0 => {
+                self.ui.pressed = false;
+                // (the first picture comes at once; the streets take a moment)
+                if self.hud.curtain < hud::CURTAIN {
+                    self.draw_world();
+                }
+                self.draw_waking(dt, 1.0 - self.hud.curtain / hud::CURTAIN);
+                self.hud.curtain -= dt;
+                if self.hud.curtain <= 0.0 {
+                    neon::sleep();
                 }
             }
             State::Play | State::End => {
@@ -1795,12 +1811,16 @@ impl App {
             // back to the menu
             self.hud.quit = false;
             self.state = State::Menu;
+            self.ui.snap("menu", 0.0);
             self.g = None;
             self.paused = false;
             self.cine = None;
             self.tut = None;
             self.voice.stop();
             self.hud.fresh();
+        }
+        if self.hud.curtain > 0.0 && self.state != State::Menu {
+            self.hud.fade = 0.0;
         }
         if self.hud.fade > 0.0 {
             theme::dim_black(theme::smooth(self.hud.fade));
@@ -1940,33 +1960,56 @@ async fn main() {
         return;
     }
 
-    // loading screen while the music renders
-    clear_background(c(0x0b0e12));
-    draw_text_ex("LAB LORDS", 40.0, 90.0, TextParams { font: Some(&title), font_size: 48, color: ACID, ..Default::default() });
-    draw_text_ex("Mixing the soundtrack...", 40.0, 130.0, TextParams { font: Some(&body), font_size: 22, color: INK, ..Default::default() });
-    next_frame().await;
-
     let mut sfx = vec![];
     let mut amb: Vec<Sound> = vec![];
     let mut mus_base = None;
     let mut mus_heat = None;
     let mut mus_extra: Vec<Sound> = vec![];
     if test.is_none() || std::env::var("LL_AUDIO").is_ok() {
-        for k in 0..12u8 {
-            if let Ok(s) = load_sound_from_bytes(&audio::sfx(k)).await {
-                sfx.push(s);
-            }
-        }
-        for k in 0..audio::CITY_N as u8 {
-            if let Ok(s) = load_sound_from_bytes(&audio::city(k)).await {
-                amb.push(s);
-            }
-        }
-        mus_base = load_sound_from_bytes(&audio::music_base()).await.ok();
-        mus_heat = load_sound_from_bytes(&audio::music_heat()).await.ok();
-        for bytes in [audio::music_calm(), audio::music_tense(), audio::music_police(), audio::music_raid()] {
-            if let Ok(s) = load_sound_from_bytes(&bytes).await {
-                mus_extra.push(s);
+        // every sound is worked out here, behind the loading screen: the effects, the city, then the music
+        const N: usize = 12 + audio::CITY_N + 6;
+        let make = |k: usize| match k {
+            0..12 => audio::sfx(k as u8),
+            k if k < N - 6 => audio::city((k - 12) as u8),
+            k => [audio::music_base, audio::music_heat, audio::music_calm, audio::music_tense, audio::music_police, audio::music_raid][k + 6 - N](),
+        };
+        // (on the side, so that the city on the loading screen keeps moving; a browser has to take turns)
+        #[cfg(not(target_arch = "wasm32"))]
+        let made = {
+            let (to, from) = std::sync::mpsc::channel();
+            std::thread::spawn(move || (0..N).all(|k| to.send(make(k)).is_ok()));
+            from
+        };
+        let mut k = 0;
+        while k < N {
+            hud::draw_loading(&title, &body, k as f32 / N as f32, get_frame_time().min(0.05));
+            next_frame().await;
+            #[cfg(target_arch = "wasm32")]
+            let ready = std::iter::once(make(k));
+            #[cfg(not(target_arch = "wasm32"))]
+            let ready = made.try_iter();
+            for bytes in ready {
+                // (a browser takes a few frames to take a sound in, and those need a picture too)
+                let mut taken = std::pin::pin!(load_sound_from_bytes(&bytes));
+                let sound = loop {
+                    match taken.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+                        std::task::Poll::Ready(s) => break s,
+                        std::task::Poll::Pending => {
+                            hud::draw_loading(&title, &body, k as f32 / N as f32, get_frame_time().min(0.05));
+                            next_frame().await;
+                        }
+                    }
+                };
+                if let Ok(s) = sound {
+                    match k {
+                        0..12 => sfx.push(s),
+                        k if k < N - 6 => amb.push(s),
+                        k if k == N - 6 => mus_base = Some(s),
+                        k if k == N - 5 => mus_heat = Some(s),
+                        _ => mus_extra.push(s),
+                    }
+                }
+                k += 1;
             }
         }
     }
@@ -2030,7 +2073,6 @@ async fn main() {
         haggle_age: 0.0,
         tips: vec![],
         tips_seen: vec![],
-        demo_t: 0.0,
         title: true,
         sfx,
         end_t: 0.0,
@@ -2055,6 +2097,8 @@ async fn main() {
         photo: false,
         hud: hud::Hud::new(),
     };
+    // (the title takes over from the loading screen without a blink)
+    app.hud.fade = 0.0;
 
     // Headless self-test: LL_TEST=<seconds> simulates a game, then saves screenshots.
     if let Ok(out) = std::env::var("LL_TRAILER") {
@@ -2065,31 +2109,36 @@ async fn main() {
         println!("save check: {}", app.save_check().map(|_| "ok".to_string()).unwrap_or_else(|e| format!("FAILED {e}")));
         return;
     }
+    if std::env::var("LL_CITY").is_ok() {
+        return hud::city_shots(&mut app, &std::env::var("LL_SHOT").unwrap_or_else(|_| "/tmp/ll".into())).await;
+    }
     if let Some(secs) = test {
         let secs: f32 = secs.parse().unwrap_or(300.0);
         let shot = std::env::var("LL_SHOT").unwrap_or_else(|_| "/tmp/ll".into());
         if let Ok(l) = std::env::var("LL_LEADER") {
             set_leader(l.parse().unwrap_or(0));
         }
-        // v9: title and menu over the live city
-        let t0 = get_time();
-        app.demo_tick(1.0 / 60.0);
-        eprintln!("demo city ready in {:.2}s", get_time() - t0);
-        for _ in 0..30 {
-            app.demo_tick(1.0 / 30.0);
-        }
-        for nm in ["title", "menu"] {
-            for _ in 0..2 {
+        // title, menu and loading screen in front of the neon city
+        for nm in ["title", "menu", "waking"] {
+            for k in 0..3 {
                 clear_background(BLACK);
-                app.draw_world();
-                if nm == "title" { app.draw_title() } else { app.draw_menu() }
+                match nm {
+                    "waking" => app.draw_waking(1.0, 0.6),
+                    _ => app.draw_city(1.0),
+                }
+                match nm {
+                    "title" => app.draw_title(),
+                    "menu" => app.draw_menu(),
+                    _ => {}
+                }
+                if k == 2 {
+                    get_screen_data().export_png(&format!("{}_{}.png", shot, nm));
+                }
                 next_frame().await;
             }
-            clear_background(BLACK);
-            app.draw_world();
-            if nm == "title" { app.draw_title() } else { app.draw_menu() }
-            get_screen_data().export_png(&format!("{}_{}.png", shot, nm));
         }
+        neon::sleep();
+        theme::neon(false);
         app.g = None;
         if let Ok(b) = std::env::var("LL_BIOME") {
             set_biome(b.parse().unwrap_or(0));
@@ -3216,22 +3265,10 @@ async fn main() {
         return;
     }
 
-    // LL_IDLE: the menu left open past five minutes, then the game over screen's way back to the saved game (LL_SAVE)
+    // LL_IDLE: a while in the menu, then the game over screen's way back to the saved game (LL_SAVE)
     if std::env::var("LL_IDLE").is_ok() {
         (app.music_on, app.title) = (false, false);
-        let (mut remade, mut gone) = (0, false);
-        while remade < 2 {
-            app.frame();
-            if app.g.is_none() {
-                gone = true;
-            } else if gone || remade == 0 {
-                (remade, gone) = (remade + 1, false);
-                app.demo_t = 299.9;
-                eprintln!("the city behind the menu is up ({remade})");
-            }
-            next_frame().await;
-        }
-        for _ in 0..30 {
+        for _ in 0..60 {
             app.frame();
             next_frame().await;
         }

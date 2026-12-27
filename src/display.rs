@@ -265,8 +265,8 @@ impl App {
                 page.size[i].clear();
             }
             let on = page.at == Some(i);
-            fill(b, RAD_S, WELL, WELL);
-            edge(b, RAD_S, 1.0, if on { ACID } else { hair(0.2) });
+            well(b);
+            edge(b, 4.0, 1.0, if on { ACID } else { hair(0.2) });
             let s = format!("{}{}", page.size[i], if on && get_time() % 1.0 < 0.5 { "|" } else { "" });
             self.ui.text(&s, b.x + 12.0, b.y + 20.5, 16, INK);
         }
@@ -366,7 +366,10 @@ pub async fn check(app: &mut App, shot: &str) {
     let draw = |app: &mut App, what: usize| {
         clear_background(BLACK);
         match what {
-            0 => app.draw_menu(),
+            0 => {
+                app.draw_city(0.0);
+                app.draw_menu();
+            }
             1 => {
                 app.draw_world();
                 app.draw_hud();

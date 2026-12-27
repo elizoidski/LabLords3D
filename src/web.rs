@@ -3,6 +3,7 @@
 
 #[link(wasm_import_module = "env")]
 unsafe extern "C" {
+    fn ll_shown();
     fn ll_save(slot: u32, p: *const u8, n: usize) -> bool;
     fn ll_saved_len(slot: u32) -> i32;
     fn ll_saved_get(p: *mut u8);
@@ -20,6 +21,10 @@ unsafe extern "C" {
     fn ll_keep_display(p: *const u8, n: usize);
 }
 
+/// The game has drawn something, so the page's loading screen can go.
+pub fn shown() {
+    unsafe { ll_shown() }
+}
 /// Keep a saved game in this browser (slot 0 is the player's own, 1 the autosave). False when the browser will not (private window, no room).
 pub fn save(slot: u32, b: &[u8]) -> bool {
     unsafe { ll_save(slot, b.as_ptr(), b.len()) }

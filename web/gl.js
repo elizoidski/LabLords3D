@@ -89,6 +89,8 @@ function init_webgl(version) {
         }
     } else {
         gl = canvas.getContext("webgl2");
+        // (pictures that hold bright light, for the glow of the neon city)
+        if (gl !== null) gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float");
     }
     if (gl === null) {
         alert("Unable to initialize WebGL. Your browser or machine may not support it.");

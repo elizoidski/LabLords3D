@@ -42,6 +42,8 @@
             Object.assign(imports.env, {
                 // (gl.js has everything the game draws with except this one)
                 glDepthMask: (on) => gl.depthMask(!!on),
+                // the first picture is drawn: the page's own loading screen can go
+                ll_shown: () => { if (window.gameShown) window.gameShown(); },
                 ll_save: function (k, p, n) {
                     const b = new Uint8Array(wasm_memory.buffer, p, n);
                     let s = "";
